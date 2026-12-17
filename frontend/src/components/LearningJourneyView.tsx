@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Circle, GitBranch, Repeat } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, GitBranch, Repeat, Video } from "lucide-react";
 import type { SessionDetailResponse, TutoringState } from "../types";
 
 interface LearningJourneyViewProps {
@@ -33,23 +33,43 @@ const ORDERED_STATES: { state: TutoringState; label: string; desc: string }[] = 
     desc: "Simpler micro-exercise isolating foundational concepts.",
   },
   {
+    state: "RESOURCE_RECOMMENDATION",
+    label: "6A. Smart Learning Rescue",
+    desc: "Concept-targeted YouTube search triggered on confusion or request.",
+  },
+  {
+    state: "RESOURCE_ASSISTED_LEARNING",
+    label: "6B. Video-Assisted Learning",
+    desc: "Student watches selected educational explanation.",
+  },
+  {
+    state: "POST_RESOURCE_ASSESSMENT",
+    label: "6C. Post-Video Check",
+    desc: "Short SymPy-verified question testing the video concept.",
+  },
+  {
+    state: "RESUME_ORIGINAL_PROBLEM",
+    label: "6D. Resume Original Problem",
+    desc: "Bridges repaired concept back to original broken step.",
+  },
+  {
     state: "INDEPENDENT_CORRECTION",
-    label: "6. Independent Correction",
+    label: "7. Independent Correction",
     desc: "Student fixes original problem; gated by SymPy verification.",
   },
   {
     state: "TRANSFER_CHECK",
-    label: "7. Transfer Check",
+    label: "8. Transfer Check",
     desc: "Fresh SymPy-verified problem requiring answer + reasoning.",
   },
   {
     state: "UNDERSTANDING_DEMONSTRATED",
-    label: "8A. Understanding Demonstrated",
+    label: "9A. Understanding Demonstrated",
     desc: "Mastery verified via independent transfer evidence.",
   },
   {
     state: "NEEDS_ADDITIONAL_SUPPORT",
-    label: "8B. Additional Support",
+    label: "9B. Additional Support",
     desc: "Scaffolded worked example delivered; human follow-up suggested.",
   },
 ];
@@ -195,6 +215,103 @@ export function LearningJourneyView({
           )}
         </section>
       </div>
+
+      {/* Smart Learning Rescue & Milestone Log */}
+      {(session.journey_milestones.length > 0 ||
+        session.recommended_videos_history.length > 0 ||
+        session.post_resource_assessments.length > 0) && (
+        <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Video className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+              <span>Learning Milestones &amp; Video Rescue Log</span>
+            </h2>
+            <span className="text-[11px] font-medium text-slate-500">
+              Video completion is student-reported; understanding requires mathematical verification.
+            </span>
+          </div>
+
+          {session.journey_milestones.length > 0 && (
+            <ol className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {session.journey_milestones.map((m, idx) => (
+                <li
+                  key={idx}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-800 flex items-start gap-2"
+                >
+                  <span className="font-bold text-indigo-700">{idx + 1}.</span>
+                  <span>{m}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {session.recommended_videos_history.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Recommended Videos ({session.recommended_videos_history.length})
+              </h3>
+              <ul className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                {session.recommended_videos_history.map((v) => {
+                  const watched = session.watched_video_ids.includes(v.video_id);
+                  return (
+                    <li
+                      key={v.video_id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1"
+                    >
+                      <div className="font-semibold text-slate-900 line-clamp-2">{v.title}</div>
+                      <div className="text-slate-600">
+                        {v.channel_name} • {v.duration_display}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                          {v.target_concept}
+                        </span>
+                        {watched && (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                            Reported Watched
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {session.post_resource_assessments.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Post-Video Concept Checks
+              </h3>
+              <ul className="space-y-2 text-xs">
+                {session.post_resource_assessments.map((res, idx) => (
+                  <li
+                    key={idx}
+                    className={`rounded-xl border p-3 ${
+                      res.passed
+                        ? "border-emerald-200 bg-emerald-50/50"
+                        : "border-amber-200 bg-amber-50/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-semibold">
+                      <span className="text-slate-900">{res.concept}</span>
+                      <span className={res.passed ? "text-emerald-800" : "text-amber-900"}>
+                        {res.passed ? "Passed with reasoning" : "Needs further support"}
+                      </span>
+                    </div>
+                    {res.student_answer && (
+                      <p className="text-slate-700 mt-1">
+                        <strong>Answer:</strong> {res.student_answer}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

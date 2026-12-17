@@ -32,6 +32,16 @@ class Settings(BaseSettings):
         alias="ALLOWED_ORIGIN_REGEX",
     )
 
+    youtube_api_key: str = Field(default="", alias="YOUTUBE_API_KEY")
+    youtube_recommendations_enabled: bool = Field(
+        default=True, alias="YOUTUBE_RECOMMENDATIONS_ENABLED"
+    )
+    youtube_max_results: int = Field(default=3, ge=1, le=5, alias="YOUTUBE_MAX_RESULTS")
+    confusion_threshold: int = Field(default=3, ge=1, le=10, alias="CONFUSION_THRESHOLD")
+    youtube_region_code: str = Field(default="IN", alias="YOUTUBE_REGION_CODE")
+    youtube_request_timeout: float = Field(default=10.0, gt=0.0, alias="YOUTUBE_REQUEST_TIMEOUT")
+    youtube_cache_ttl: int = Field(default=3600, ge=0, alias="YOUTUBE_CACHE_TTL")
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
@@ -44,6 +54,11 @@ class Settings(BaseSettings):
     def has_gemini_key(self) -> bool:
         key = self.gemini_api_key.strip()
         return bool(key) and key != "your_gemini_api_key_here"
+
+    @property
+    def has_youtube_key(self) -> bool:
+        key = self.youtube_api_key.strip()
+        return bool(key) and key != "your_youtube_api_key_here"
 
 
 @lru_cache

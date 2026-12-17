@@ -9,8 +9,12 @@ import uuid
 
 from .schemas import (
     ChatMessage,
+    LearningLanguage,
+    PostResourceAssessmentResult,
     ReasoningMap,
     ReasoningStep,
+    RecommendationResponse,
+    RecommendedVideo,
     StrategyTimelineEntry,
     SymPyAnalysisReport,
     TeachingStrategy,
@@ -38,6 +42,9 @@ class TutoringSession:
     turn_count: int = 0
     incorrect_streak: int = 0
     confusion_count: int = 0
+    consecutive_incorrect: int = 0
+    consecutive_confused: int = 0
+    total_unsuccessful_attempts: int = 0
     diagnostic_turns: int = 0
     prereq_failures: int = 0
     prereq_repair_completed: bool = False
@@ -52,6 +59,21 @@ class TutoringSession:
     last_tutor_question: str = ""
     visualization: VisualizationSpec = field(default_factory=VisualizationSpec)
     demo_step_index: int = 0
+    preferred_language: LearningLanguage = "english"
+    rescue_cycles: int = 0
+    rescue_active: bool = False
+    rescue_trigger_reason: Optional[str] = None
+    active_rescue: Optional[RecommendationResponse] = None
+    recommended_videos_history: list[RecommendedVideo] = field(default_factory=list)
+    previously_recommended_video_ids: list[str] = field(default_factory=list)
+    watched_video_ids: list[str] = field(default_factory=list)
+    post_resource_assessments: list[PostResourceAssessmentResult] = field(default_factory=list)
+    current_post_video_prompt: Optional[str] = None
+    current_post_video_expected: Optional[str] = None
+    current_post_video_concept: Optional[str] = None
+    current_post_video_id: Optional[str] = None
+    post_video_failures: int = 0
+    journey_milestones: list[str] = field(default_factory=list)
 
 
 class InMemorySessionStore:

@@ -150,7 +150,7 @@ def test_persistent_confusion_and_strategy_switching():
     assert t3.learning_state == TutoringState.PREREQUISITE_REPAIR
     assert t3.selected_strategy != TeachingStrategy.PREREQUISITE_MICRO_EXERCISES
 
-    # Turn 4: Fails again -> escalates to NEEDS_ADDITIONAL_SUPPORT with worked example (never fakes mastery)
+    # Turn 4: Fails again -> triggers Smart Learning Rescue (RESOURCE_RECOMMENDATION)
     t4 = apply_student_turn(
         session,
         StudentEvaluation(
@@ -161,9 +161,35 @@ def test_persistent_confusion_and_strategy_switching():
         ),
         student_message="x = 8",
     )
-    assert t4.learning_state == TutoringState.NEEDS_ADDITIONAL_SUPPORT
-    assert t4.selected_strategy == TeachingStrategy.WORKED_EXAMPLES
-    assert "worked example" in t4.tutor_message.lower()
+    assert t4.learning_state == TutoringState.RESOURCE_RECOMMENDATION
+    assert t4.rescue_recommended is True
+
+    # If student still struggles after rescue -> escalates to NEEDS_ADDITIONAL_SUPPORT with worked example
+    t5 = apply_student_turn(
+        session,
+        StudentEvaluation(
+            understanding_status="incorrect",
+            demonstrated_reasoning_valid=False,
+            extracted_math_answer="x = 8",
+            tutor_reply="Still stuck.",
+        ),
+        student_message="skip",
+    )
+    assert t5.learning_state == TutoringState.PREREQUISITE_REPAIR
+
+    t6 = apply_student_turn(
+        session,
+        StudentEvaluation(
+            understanding_status="confused",
+            demonstrated_reasoning_valid=False,
+            tutor_reply="Still unsure.",
+        ),
+        student_message="Still stuck",
+        is_confused=True,
+    )
+    assert t6.learning_state == TutoringState.NEEDS_ADDITIONAL_SUPPORT
+    assert t6.selected_strategy == TeachingStrategy.WORKED_EXAMPLES
+    assert "worked example" in t6.tutor_message.lower()
 
 
 def test_hint_ladder_escalation():

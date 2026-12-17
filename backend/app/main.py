@@ -13,6 +13,10 @@ from .schemas import (
     CreateSessionRequest,
     HealthResponse,
     HintRequest,
+    LearningLanguage,
+    RecommendationRequest,
+    RecommendationResponse,
+    ResourceFeedbackRequest,
     RespondRequest,
     SessionDetailResponse,
     SessionSummaryResponse,
@@ -22,12 +26,17 @@ from .schemas import (
     VerifyStepsRequest,
     VerifyStepsResponse,
 )
+from .services.recommendation_service import RecommendationService
+from .services.youtube_service import YouTubeService
 from .session_store import session_store
 from .state_machine import (
     apply_hint_request,
+    apply_resource_feedback,
     apply_student_turn,
     build_session_summary,
     create_tutoring_session,
+    prepare_rescue_activation,
+    record_rescue_delivery,
 )
 from .verifier import merge_sympy_into_steps, verify_step_sequence
 
@@ -72,8 +81,30 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+_shared_youtube_service: YouTubeService | None = None
+
+
 def get_gemini_service(settings: Settings = Depends(get_settings)) -> GeminiService:
     return GeminiService(settings=settings)
+
+
+def get_youtube_service(settings: Settings = Depends(get_settings)) -> YouTubeService:
+    global _shared_youtube_service
+    if _shared_youtube_service is None or _shared_youtube_service.settings != settings:
+        _shared_youtube_service = YouTubeService(settings=settings)
+    return _shared_youtube_service
+
+
+def get_recommendation_service(
+    gemini: GeminiService = Depends(get_gemini_service),
+    youtube: YouTubeService = Depends(get_youtube_service),
+    settings: Settings = Depends(get_settings),
+) -> RecommendationService:
+    return RecommendationService(
+        gemini_service=gemini,
+        youtube_service=youtube,
+        settings=settings,
+    )
 
 
 @app.get("/")
@@ -94,6 +125,8 @@ async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
         gemini_configured=settings.has_gemini_key,
         gemini_model=settings.gemini_model,
         sympy_available=True,
+        youtube_recommendations_enabled=settings.youtube_recommendations_enabled,
+        youtube_configured=settings.has_youtube_key,
     )
 
 
@@ -376,7 +409,109 @@ async def get_session(session_id: str) -> SessionDetailResponse:
         messages=session.messages,
         transfer_question=session.transfer_question,
         visualization=session.visualization,
+        preferred_language=session.preferred_language,
+        consecutive_incorrect=session.consecutive_incorrect,
+        consecutive_confused=session.consecutive_confused,
+        total_unsuccessful_attempts=session.total_unsuccessful_attempts,
+        rescue_active=session.rescue_active,
+        rescue_trigger_reason=session.rescue_trigger_reason,
+        active_rescue=session.active_rescue,
+        recommended_videos_history=session.recommended_videos_history,
+        watched_video_ids=session.watched_video_ids,
+        post_resource_assessments=session.post_resource_assessments,
+        post_video_question=session.current_post_video_prompt,
+        journey_milestones=session.journey_milestones,
     )
+
+
+@app.post("/api/session/{session_id}/recommendations", response_model=RecommendationResponse)
+async def create_session_recommendations(
+    session_id: str,
+    req: RecommendationRequest = RecommendationRequest(),
+    recommender: RecommendationService = Depends(get_recommendation_service),
+) -> RecommendationResponse:
+    session = session_store.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    if (
+        not req.refresh
+        and session.active_rescue is not None
+        and session.active_rescue.preferred_language == req.preferred_language
+        and session.active_rescue.recommendations
+    ):
+        return session.active_rescue
+
+    if req.refresh and session.rescue_cycles >= 2 and session.active_rescue is not None:
+        return session.active_rescue.model_copy(
+            update={
+                "error_message": (
+                    "You have already explored two sets of video recommendations. "
+                    "Try a short exercise with the AI tutor or check in with your teacher so you don't get stuck in a video loop."
+                )
+            }
+        )
+
+    trigger_reason = prepare_rescue_activation(
+        session=session,
+        preferred_language=req.preferred_language,
+        explicit_video_request=req.explicit_video_request,
+    )
+    rec_response = await recommender.recommend_for_session(
+        session=session,
+        preferred_language=req.preferred_language,
+        trigger_reason=trigger_reason,
+        solve_original_requested=req.solve_original_requested,
+    )
+    record_rescue_delivery(session, rec_response)
+    rec_response = rec_response.model_copy(update={"learning_state": session.learning_state})
+    session.active_rescue = rec_response
+    session_store.save(session)
+    return rec_response
+
+
+@app.get("/api/session/{session_id}/recommendations", response_model=RecommendationResponse)
+async def get_session_recommendations(
+    session_id: str,
+    preferred_language: LearningLanguage = "english",
+    recommender: RecommendationService = Depends(get_recommendation_service),
+) -> RecommendationResponse:
+    session = session_store.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    if session.active_rescue is not None and session.active_rescue.preferred_language == preferred_language:
+        return session.active_rescue
+
+    trigger_reason = prepare_rescue_activation(
+        session=session,
+        preferred_language=preferred_language,
+        explicit_video_request=False,
+    )
+    rec_response = await recommender.recommend_for_session(
+        session=session,
+        preferred_language=preferred_language,
+        trigger_reason=trigger_reason,
+    )
+    record_rescue_delivery(session, rec_response)
+    rec_response = rec_response.model_copy(update={"learning_state": session.learning_state})
+    session.active_rescue = rec_response
+    session_store.save(session)
+    return rec_response
+
+
+@app.post("/api/session/{session_id}/resource-feedback", response_model=TutorTurnResponse)
+async def submit_resource_feedback(
+    session_id: str,
+    req: ResourceFeedbackRequest,
+) -> TutorTurnResponse:
+    session = session_store.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    turn_response = apply_resource_feedback(session, req)
+    session_store.save(session)
+    return turn_response
 
 
 @app.get("/api/session/{session_id}/summary", response_model=SessionSummaryResponse)

@@ -7,7 +7,9 @@ import {
   getSessionDetail,
   getSessionSummary,
   requestHint,
+  requestRecommendations,
   respondToSession,
+  submitResourceFeedback,
 } from "./api";
 import { DemoSelectorModal } from "./components/DemoSelectorModal";
 import { LandingView } from "./components/LandingView";
@@ -19,6 +21,8 @@ import { UploadReviewView, type UploadedPreviews } from "./components/UploadRevi
 import type {
   AnalysisResult,
   AppView,
+  LearningLanguage,
+  RecommendationResponse,
   SessionDetailResponse,
   SessionSummaryResponse,
 } from "./types";
@@ -100,6 +104,34 @@ export default function App() {
   const handleHint = async () => {
     if (!session) return;
     await requestHint(session.session_id);
+    const detail = await getSessionDetail(session.session_id);
+    setSession(detail);
+  };
+
+  const handleRequestRescue = async (payload: {
+    preferred_language: LearningLanguage;
+    explicit_video_request?: boolean;
+    solve_original_requested?: boolean;
+    refresh?: boolean;
+  }): Promise<RecommendationResponse | null> => {
+    if (!session) return null;
+    const rec = await requestRecommendations(session.session_id, payload);
+    const detail = await getSessionDetail(session.session_id);
+    setSession(detail);
+    return rec;
+  };
+
+  const handleResourceFeedback = async (payload: {
+    action:
+      | "watched_video"
+      | "continue_with_tutor"
+      | "skip_recommendations"
+      | "show_other_resources";
+    video_id?: string | null;
+    preferred_language?: LearningLanguage;
+  }) => {
+    if (!session) return;
+    await submitResourceFeedback(session.session_id, payload);
     const detail = await getSessionDetail(session.session_id);
     setSession(detail);
   };
@@ -237,6 +269,8 @@ export default function App() {
             previews={previews}
             onRespond={handleRespond}
             onRequestHint={handleHint}
+            onRequestRescue={handleRequestRescue}
+            onResourceFeedback={handleResourceFeedback}
             onOpenSummary={() => void handleOpenSummary()}
             onOpenJourney={() => setView("journey")}
             onGoToUpload={() => setView("upload_review")}

@@ -7,13 +7,19 @@ import {
   Loader2,
   RefreshCw,
   Send,
+  Video,
   X,
   XCircle,
 } from "lucide-react";
-import type { SessionDetailResponse } from "../types";
+import type {
+  LearningLanguage,
+  RecommendationResponse,
+  SessionDetailResponse,
+} from "../types";
 import type { UploadedPreviews } from "./UploadReviewView";
 import { BalanceScaleSVG } from "./BalanceScaleSVG";
 import { ConcreteObjectsSVG } from "./ConcreteObjectsSVG";
+import { LearningRescuePanel } from "./LearningRescuePanel";
 import { MathText } from "./MathText";
 
 interface TutoringWorkspaceProps {
@@ -25,6 +31,21 @@ interface TutoringWorkspaceProps {
     is_confused?: boolean;
   }) => Promise<void>;
   onRequestHint: () => Promise<void>;
+  onRequestRescue: (payload: {
+    preferred_language: LearningLanguage;
+    explicit_video_request?: boolean;
+    solve_original_requested?: boolean;
+    refresh?: boolean;
+  }) => Promise<RecommendationResponse | null>;
+  onResourceFeedback: (payload: {
+    action:
+      | "watched_video"
+      | "continue_with_tutor"
+      | "skip_recommendations"
+      | "show_other_resources";
+    video_id?: string | null;
+    preferred_language?: LearningLanguage;
+  }) => Promise<void>;
   onOpenSummary: () => void;
   onOpenJourney: () => void;
   onGoToUpload: () => void;
@@ -71,6 +92,8 @@ export function TutoringWorkspace({
   previews,
   onRespond,
   onRequestHint,
+  onRequestRescue,
+  onResourceFeedback,
   onOpenSummary,
   onOpenJourney,
   onGoToUpload,
@@ -88,9 +111,62 @@ export function TutoringWorkspace({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<(() => Promise<void>) | null>(null);
 
+  const [preferredLanguage, setPreferredLanguage] = useState<LearningLanguage>(
+    session?.preferred_language || "english"
+  );
+  const [rescueLoading, setRescueLoading] = useState(false);
+  const [rescueError, setRescueError] = useState<string | null>(null);
+  const [showRescuePanel, setShowRescuePanel] = useState(false);
+  const autoFetchedSessionRef = useRef<string | null>(null);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [session?.messages.length, isSending]);
+
+  useEffect(() => {
+    if (!session) return;
+    if (session.preferred_language && session.preferred_language !== preferredLanguage) {
+      setPreferredLanguage(session.preferred_language);
+    }
+  }, [session?.preferred_language]);
+
+  useEffect(() => {
+    if (!session) return;
+    const isRescueState =
+      session.learning_state === "RESOURCE_RECOMMENDATION" ||
+      session.learning_state === "RESOURCE_ASSISTED_LEARNING";
+    if (isRescueState) {
+      setShowRescuePanel(true);
+    }
+    if (
+      session.learning_state === "RESOURCE_RECOMMENDATION" &&
+      !session.active_rescue &&
+      !rescueLoading &&
+      autoFetchedSessionRef.current !== `${session.session_id}:${session.strategy_timeline.length}`
+    ) {
+      autoFetchedSessionRef.current = `${session.session_id}:${session.strategy_timeline.length}`;
+      setRescueLoading(true);
+      setRescueError(null);
+      onRequestRescue({
+        preferred_language: preferredLanguage,
+        explicit_video_request: false,
+      })
+        .catch((err) => {
+          setRescueError(
+            err instanceof Error ? err.message : "Could not load video recommendations."
+          );
+        })
+        .finally(() => setRescueLoading(false));
+    }
+  }, [
+    session?.session_id,
+    session?.strategy_timeline.length,
+    session?.learning_state,
+    session?.active_rescue,
+    rescueLoading,
+    preferredLanguage,
+    onRequestRescue,
+  ]);
 
   if (!session) {
     return (
@@ -113,7 +189,13 @@ export function TutoringWorkspace({
   const isTerminal =
     session.learning_state === "UNDERSTANDING_DEMONSTRATED" ||
     session.learning_state === "NEEDS_ADDITIONAL_SUPPORT";
-  const needsReasoning = session.learning_state === "TRANSFER_CHECK";
+  const needsReasoning =
+    session.learning_state === "TRANSFER_CHECK" ||
+    session.learning_state === "POST_RESOURCE_ASSESSMENT";
+  const isRescueVisible =
+    showRescuePanel ||
+    session.learning_state === "RESOURCE_RECOMMENDATION" ||
+    session.learning_state === "RESOURCE_ASSISTED_LEARNING";
 
   const runAction = async (fn: () => Promise<void>) => {
     setIsSending(true);
@@ -162,6 +244,45 @@ export function TutoringWorkspace({
     });
   };
 
+  const handleLearnWithVideo = async () => {
+    if (rescueLoading || isSending) return;
+    setShowRescuePanel(true);
+    setRescueLoading(true);
+    setRescueError(null);
+    try {
+      await onRequestRescue({
+        preferred_language: preferredLanguage,
+        explicit_video_request: true,
+        refresh: Boolean(session.active_rescue),
+      });
+    } catch (err) {
+      setRescueError(
+        err instanceof Error ? err.message : "Could not load video recommendations."
+      );
+    } finally {
+      setRescueLoading(false);
+    }
+  };
+
+  const handleRefreshRescue = async (lang: LearningLanguage, solveOriginal = false) => {
+    setRescueLoading(true);
+    setRescueError(null);
+    try {
+      await onRequestRescue({
+        preferred_language: lang,
+        explicit_video_request: true,
+        solve_original_requested: solveOriginal,
+        refresh: true,
+      });
+    } catch (err) {
+      setRescueError(
+        err instanceof Error ? err.message : "Failed to refresh video recommendations."
+      );
+    } finally {
+      setRescueLoading(false);
+    }
+  };
+
   const prefillList =
     session.demo_scenario_id === "scenario_a" || session.demo_scenario_id === "scenario_b"
       ? DEMO_PREFILLS[session.demo_scenario_id]
@@ -175,6 +296,40 @@ export function TutoringWorkspace({
 
   return (
     <div className="space-y-4">
+      {isRescueVisible && (
+        <LearningRescuePanel
+          learningState={session.learning_state}
+          rescue={session.active_rescue || null}
+          preferredLanguage={preferredLanguage}
+          isLoading={rescueLoading}
+          errorMsg={rescueError}
+          onLanguageChange={(lang) => setPreferredLanguage(lang)}
+          onRefreshResources={handleRefreshRescue}
+          onMarkWatched={async (videoId) => {
+            await onResourceFeedback({
+              action: "watched_video",
+              video_id: videoId,
+              preferred_language: preferredLanguage,
+            });
+            setShowRescuePanel(false);
+          }}
+          onContinueWithTutor={async () => {
+            await onResourceFeedback({
+              action: "continue_with_tutor",
+              preferred_language: preferredLanguage,
+            });
+            setShowRescuePanel(false);
+          }}
+          onSkipRecommendations={async () => {
+            await onResourceFeedback({
+              action: "skip_recommendations",
+              preferred_language: preferredLanguage,
+            });
+            setShowRescuePanel(false);
+          }}
+        />
+      )}
+
       {/* Mobile Tabs */}
       <div
         role="tablist"
@@ -443,7 +598,7 @@ export function TutoringWorkspace({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleHint}
@@ -462,6 +617,16 @@ export function TutoringWorkspace({
                   >
                     <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>I am confused</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleLearnWithVideo()}
+                    disabled={isSending || rescueLoading}
+                    className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-45"
+                  >
+                    <Video className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
+                    <span>{rescueLoading ? "Finding Videos..." : "Learn with a Video"}</span>
                   </button>
                 </div>
 

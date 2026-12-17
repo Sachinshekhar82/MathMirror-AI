@@ -6,14 +6,19 @@ import re
 import uuid
 from typing import Optional
 
+from .config import get_settings
 from .schemas import (
     ChatMessage,
     CreateSessionRequest,
     DiagnosticEvidenceItem,
     EvidenceStatus,
+    LearningLanguage,
     MisconceptionCategory,
     MisconceptionHypothesis,
+    PostResourceAssessmentResult,
     ReasoningMap,
+    RecommendationResponse,
+    ResourceFeedbackRequest,
     SessionSummaryResponse,
     StrategyTimelineEntry,
     StudentEvaluation,
@@ -517,8 +522,15 @@ def create_tutoring_session(req: CreateSessionRequest, session_id: str) -> Tutor
             "To verify independent mastery, let's test a fresh problem with new numbers:\n\n"
             f"Solve `{tq.question}` and share both your final answer and a brief explanation of your method."
         )
+        session.journey_milestones.append(
+            "All submitted reasoning steps verified; proceeding directly to transfer check."
+        )
     else:
         first_msg = _initial_diagnostic_question(session)
+        step_label = f"Step {first_error_step}" if first_error_step is not None else "Attempt"
+        session.journey_milestones.append(
+            f"{step_label} error observed: {observed_error}"
+        )
 
     session.last_tutor_question = first_msg
     session.visualization = build_visualization(session, initial_strategy, initial_state)
@@ -582,6 +594,123 @@ def _prereq_exercise_for(session: TutoringSession) -> tuple[str, str, str]:
     expected = "(x + 2)(x + 3)"
     verify_candidate_solution("x^2 + 5x + 6", expected)
     return prompt, expected, "Sum-product factoring pattern"
+
+
+def _append_milestone(session: TutoringSession, milestone: str) -> None:
+    """Record ordered, deduplicated-adjacent milestones for Learning Journey."""
+    cleaned = milestone.strip()
+    if cleaned and (not session.journey_milestones or session.journey_milestones[-1] != cleaned):
+        session.journey_milestones.append(cleaned)
+
+
+def _post_video_assessment_for(
+    session: TutoringSession,
+    video_id: Optional[str] = None,
+) -> tuple[str, str, str]:
+    """Return a SymPy-verifiable (prompt, expected_answer, concept) for POST_RESOURCE_ASSESSMENT."""
+    cat = _active_category(session)
+    video_concept = ""
+    if video_id and session.active_rescue:
+        for v in session.active_rescue.recommendations:
+            if v.video_id == video_id:
+                video_concept = v.target_concept.lower()
+                break
+
+    if "factor" in video_concept or cat in (
+        MisconceptionCategory.INCORRECT_FACTORISATION,
+        MisconceptionCategory.MISUNDERSTANDING_ZERO_PRODUCT_PROPERTY,
+    ):
+        prompt = (
+            "Quick post-video check: Look at `x^2 - 8x + 15 = 0`. "
+            "Which two numbers have a product of `15` and a sum of `-8`, and what values of `x` solve the equation? "
+            "(Share both your answer and a brief explanation.)"
+        )
+        expected = "x = 3 or x = 5"
+        verify_candidate_solution("x^2 - 8x + 15 = 0", expected)
+        return prompt, expected, "Factorising quadratics and applying the zero-product property"
+
+    if "distribut" in video_concept or "sign" in video_concept or cat in (
+        MisconceptionCategory.INCORRECT_SIGN_HANDLING,
+        MisconceptionCategory.MISAPPLICATION_OF_DISTRIBUTIVE_LAW,
+    ):
+        prompt = (
+            "Quick post-video check: Expand `-3(x - 4)` carefully and briefly explain how the signs work."
+        )
+        expected = "-3*x + 12"
+        verify_candidate_solution("-3*(x - 4)", expected)
+        return prompt, expected, "Distributive law and negative sign handling"
+
+    if cat == MisconceptionCategory.INVALID_CANCELLATION and session.post_video_failures > 0:
+        prompt = (
+            "Quick post-video check: If `2(x + 3) = 10`, what happens when both sides are divided by `2`, "
+            "and what value of `x` do you get? Explain briefly."
+        )
+        expected = "x = 2"
+        verify_candidate_solution("2*(x + 3) = 10", expected)
+        return prompt, expected, "Valid division vs. invalid cancellation across equations"
+
+    prompt = (
+        "Quick post-video check: If `3x = 15`, what operation must you perform on **both** sides to find `x`, "
+        "what is `x`, and why?"
+    )
+    expected = "x = 5"
+    verify_candidate_solution("3x = 15", expected)
+    return prompt, expected, "Equivalent operations on both sides of an equation"
+
+
+def _detect_video_request_phrase(text: str) -> tuple[bool, bool]:
+    """Detect explicit student requests for a video explanation (plus exact-solution requests)."""
+    low = text.lower()
+    wants_video = any(
+        p in low
+        for p in (
+            "show me a video",
+            "watch a video",
+            "learn with a video",
+            "video explanation",
+            "recommend a video",
+            "youtube video",
+        )
+    )
+    wants_exact = wants_video and any(
+        p in low for p in ("solve this", "this exact", "original question", "exact problem")
+    )
+    return wants_video, wants_exact
+
+
+def _should_trigger_auto_rescue(
+    session: TutoringSession,
+    evaluation: StudentEvaluation,
+    effective_confused: bool,
+) -> bool:
+    """Deterministic trigger for Smart Learning Rescue after persistent confusion."""
+    settings = get_settings()
+    if not settings.youtube_recommendations_enabled:
+        return False
+    if session.rescue_cycles >= 1:
+        return False
+    if session.learning_state in (
+        TutoringState.UNDERSTANDING_DEMONSTRATED,
+        TutoringState.NEEDS_ADDITIONAL_SUPPORT,
+        TutoringState.RESOURCE_RECOMMENDATION,
+        TutoringState.RESOURCE_ASSISTED_LEARNING,
+        TutoringState.POST_RESOURCE_ASSESSMENT,
+    ):
+        return False
+    if not effective_confused and evaluation.understanding_status == "correct" and evaluation.demonstrated_reasoning_valid:
+        return False
+    if len(session.attempted_strategies) < 2:
+        return False
+    threshold = max(1, settings.confusion_threshold)
+    if session.consecutive_confused >= threshold:
+        return True
+    if session.consecutive_incorrect >= threshold and (
+        session.prereq_failures >= 2
+        or session.prereq_repair_completed
+        or session.transfer_failures >= 2
+    ):
+        return True
+    return False
 
 
 def _build_worked_example_message(session: TutoringSession) -> str:
@@ -704,6 +833,19 @@ def apply_student_turn(
         )
 
     effective_confused = is_confused or evaluation.understanding_status == "confused"
+    phrase_wants_video, _phrase_wants_exact = _detect_video_request_phrase(student_message)
+    explicit_video = bool(evaluation.explicit_video_request or phrase_wants_video)
+
+    if effective_confused:
+        session.consecutive_confused += 1
+        session.consecutive_incorrect += 1
+        session.total_unsuccessful_attempts += 1
+    elif evaluation.understanding_status == "correct" and evaluation.demonstrated_reasoning_valid:
+        session.consecutive_confused = 0
+    else:
+        session.consecutive_confused = 0
+        session.consecutive_incorrect += 1
+        session.total_unsuccessful_attempts += 1
 
     full_student_text = student_message
     if reasoning_explanation:
@@ -750,6 +892,23 @@ def apply_student_turn(
         next_state = prev_state
         next_strategy = session.selected_strategy
         transition_reason = "Session already reached a terminal learning outcome."
+
+    elif (
+        explicit_video
+        and get_settings().youtube_recommendations_enabled
+        and session.rescue_cycles < 2
+    ):
+        session.rescue_cycles += 1
+        session.rescue_active = True
+        session.rescue_trigger_reason = "Student explicitly requested a video explanation."
+        next_state = TutoringState.RESOURCE_RECOMMENDATION
+        next_strategy = TeachingStrategy.VISUAL_EXPLANATIONS
+        tutor_reply = (
+            "Let's try learning this concept in a different way. "
+            "I'm finding targeted educational videos that may help you understand the rule behind this step."
+        )
+        transition_reason = "Smart Learning Rescue activated by explicit student video request."
+        _append_milestone(session, "Smart Learning Rescue activated (explicit student request)")
 
     elif prev_state == TutoringState.DIAGNOSING:
         session.diagnostic_turns += 1
@@ -1010,6 +1169,178 @@ def apply_student_turn(
                 )
                 transition_reason = "Transfer check failed; returning to guided learning on the relevant concept."
 
+    elif prev_state in (
+        TutoringState.RESOURCE_RECOMMENDATION,
+        TutoringState.RESOURCE_ASSISTED_LEARNING,
+    ):
+        session.rescue_active = False
+        if "skip" in student_message.lower() or "continue" in student_message.lower():
+            next_state = TutoringState.PREREQUISITE_REPAIR
+            next_strategy = _pick_next_strategy(
+                session.attempted_strategies, TeachingStrategy.CONCRETE_ANALOGIES
+            )
+            prompt, expected, _ = _prereq_exercise_for(session)
+            session.current_prereq_prompt = prompt
+            session.current_prereq_expected = expected
+            tutor_reply = f"No problem—let's continue together with the AI tutor.\n\n{prompt}"
+            transition_reason = "Student continued with AI tutor from video recommendations."
+            _append_milestone(session, "Returned to AI tutor from video recommendations")
+        elif evaluation.understanding_status == "correct" and evaluation.demonstrated_reasoning_valid:
+            session.consecutive_incorrect = 0
+            session.consecutive_confused = 0
+            session.incorrect_streak = 0
+            next_state = TutoringState.INDEPENDENT_CORRECTION
+            next_strategy = TeachingStrategy.INDEPENDENT_PRACTICE
+            tutor_reply = (
+                f"{tutor_reply}\n\nNow let's revisit `{session.original_question}`—write out your corrected steps and answer."
+            )
+            transition_reason = "Student demonstrated readiness to resume the original problem."
+            _append_milestone(session, "Original problem revisited")
+        else:
+            next_state = TutoringState.PREREQUISITE_REPAIR
+            next_strategy = _pick_next_strategy(
+                session.attempted_strategies, TeachingStrategy.PREREQUISITE_MICRO_EXERCISES
+            )
+            prompt, expected, _ = _prereq_exercise_for(session)
+            session.current_prereq_prompt = prompt
+            session.current_prereq_expected = expected
+            tutor_reply = prompt
+            transition_reason = "Resumed AI-guided prerequisite exercise."
+
+    elif prev_state == TutoringState.POST_RESOURCE_ASSESSMENT:
+        expected = session.current_post_video_expected
+        candidate = evaluation.extracted_math_answer or student_message
+        pv_check = (
+            verify_candidate_solution(expected, candidate)
+            if expected
+            else {"status": VerificationStatus.UNAVAILABLE, "is_correct": False, "note": "Unavailable"}
+        )
+        verification_status = pv_check["status"]
+        verification_note = pv_check["note"]
+
+        math_ok = (
+            bool(pv_check["is_correct"])
+            if verification_status != VerificationStatus.UNAVAILABLE
+            else evaluation.understanding_status == "correct"
+        )
+        if reasoning_explanation and reasoning_explanation.strip():
+            reasoning_ok = _has_substantive_math_reasoning(reasoning_explanation)
+        else:
+            reasoning_ok = bool(
+                evaluation.demonstrated_reasoning_valid
+                and (_has_substantive_math_reasoning(student_message) or evaluation.understanding_status == "correct")
+            )
+        passed = not effective_confused and math_ok and reasoning_ok
+        session.post_resource_assessments.append(
+            PostResourceAssessmentResult(
+                video_id=session.current_post_video_id,
+                concept=session.current_post_video_concept or "Foundational concept",
+                question=session.current_post_video_prompt or "",
+                expected_answer=expected or "",
+                passed=passed,
+                student_answer=student_message,
+            )
+        )
+        if passed:
+            session.consecutive_incorrect = 0
+            session.consecutive_confused = 0
+            session.incorrect_streak = 0
+            session.prereq_repair_completed = True
+            session.rescue_active = False
+            session.current_post_video_prompt = None
+            _append_milestone(session, "Post-video understanding assessment passed")
+            _append_milestone(session, "Original problem revisited")
+            session.strategy_timeline.append(
+                StrategyTimelineEntry(
+                    turn_number=session.turn_count,
+                    state=TutoringState.RESUME_ORIGINAL_PROBLEM,
+                    strategy=TeachingStrategy.INDEPENDENT_PRACTICE,
+                    reason="Post-video check passed; resuming original problem.",
+                )
+            )
+            next_state = TutoringState.INDEPENDENT_CORRECTION
+            next_strategy = TeachingStrategy.INDEPENDENT_PRACTICE
+            tutor_reply = (
+                f"Nice work—your post-video check is verified! You're ready to revisit `{session.original_question}`. "
+                "Apply that exact rule to rewrite the broken step and solve for `x`."
+            )
+            transition_reason = "Post-video assessment passed; resumed original problem for independent correction."
+        else:
+            session.post_video_failures += 1
+            session.incorrect_streak += 1
+            _append_milestone(session, "Post-video assessment showed continued difficulty")
+            if session.post_video_failures >= 2 or session.rescue_cycles >= 2:
+                session.rescue_active = False
+                session.current_post_video_prompt = None
+                next_state = TutoringState.NEEDS_ADDITIONAL_SUPPORT
+                next_strategy = TeachingStrategy.WORKED_EXAMPLES
+                tutor_reply = _build_worked_example_message(session)
+                transition_reason = (
+                    "Continued confusion after video-assisted learning; providing worked example "
+                    "and recommending teacher support without looping."
+                )
+            else:
+                next_state = TutoringState.PREREQUISITE_REPAIR
+                next_strategy = _pick_next_strategy(
+                    session.attempted_strategies, TeachingStrategy.CONCRETE_ANALOGIES
+                )
+                prompt, expected_pr, _ = _prereq_exercise_for(session)
+                session.current_prereq_prompt = prompt
+                session.current_prereq_expected = expected_pr
+                tutor_reply = (
+                    "Not quite yet—watching the video is just the first step. Let's practice one more "
+                    f"simple example together (or you can request another video if needed):\n\n{prompt}"
+                )
+                transition_reason = "Post-video check incomplete; switching to guided prerequisite exercise."
+
+    # Reset confusion streaks on genuine progress to original correction / transfer / mastery
+    if next_state in (
+        TutoringState.INDEPENDENT_CORRECTION,
+        TutoringState.TRANSFER_CHECK,
+        TutoringState.UNDERSTANDING_DEMONSTRATED,
+    ) and prev_state not in (
+        TutoringState.INDEPENDENT_CORRECTION,
+        TutoringState.TRANSFER_CHECK,
+    ):
+        session.consecutive_incorrect = 0
+        session.consecutive_confused = 0
+
+    # Deterministic automatic Smart Learning Rescue trigger after repeated confusion/failures
+    if (
+        not explicit_video
+        and next_state != TutoringState.RESOURCE_RECOMMENDATION
+        and _should_trigger_auto_rescue(session, evaluation, effective_confused)
+    ):
+        session.rescue_cycles += 1
+        session.rescue_active = True
+        session.rescue_trigger_reason = (
+            f"Detected {session.consecutive_incorrect} consecutive unsuccessful/confused responses "
+            f"across {len(session.attempted_strategies)} teaching strategies without demonstrated understanding."
+        )
+        next_state = TutoringState.RESOURCE_RECOMMENDATION
+        next_strategy = TeachingStrategy.VISUAL_EXPLANATIONS
+        tutor_reply = (
+            "Let's try learning this concept in a different way. "
+            "I'm finding some short educational videos that may help you understand the rule behind this step."
+        )
+        transition_reason = (
+            "Persistent confusion threshold reached; activating Smart Learning Rescue."
+        )
+        _append_milestone(session, "Persistent confusion detected")
+        _append_milestone(session, "Smart Learning Rescue activated")
+
+    # Track high-level strategy milestones cleanly
+    if next_strategy == TeachingStrategy.CONCRETE_ANALOGIES:
+        _append_milestone(session, "Concrete analogy attempted")
+    elif next_strategy == TeachingStrategy.VISUAL_EXPLANATIONS and next_state != TutoringState.RESOURCE_RECOMMENDATION:
+        _append_milestone(session, "Visual explanation attempted")
+    elif next_strategy == TeachingStrategy.PREREQUISITE_MICRO_EXERCISES:
+        _append_milestone(session, "Prerequisite exercise attempted")
+    elif next_state == TutoringState.NEEDS_ADDITIONAL_SUPPORT:
+        _append_milestone(session, "Additional human support & worked example provided")
+    elif next_state == TutoringState.UNDERSTANDING_DEMONSTRATED:
+        _append_milestone(session, "Independent understanding verified")
+
     # Guard against premature answer disclosure & repetitive explanations
     if _discloses_answer_prematurely(tutor_reply, session, next_state, next_strategy):
         tutor_reply = _non_spoiling_fallback(session, next_strategy, next_state)
@@ -1062,7 +1393,194 @@ def apply_student_turn(
         reasoning_map=session.reasoning_map,
         strategy_timeline=session.strategy_timeline,
         transfer_question=session.transfer_question,
-        requires_reasoning_input=(next_state == TutoringState.TRANSFER_CHECK),
+        requires_reasoning_input=(
+            next_state in (TutoringState.TRANSFER_CHECK, TutoringState.POST_RESOURCE_ASSESSMENT)
+        ),
+        rescue_recommended=(next_state == TutoringState.RESOURCE_RECOMMENDATION),
+        rescue_trigger_reason=session.rescue_trigger_reason,
+        preferred_language=session.preferred_language,
+        post_video_question=session.current_post_video_prompt,
+    )
+
+
+def prepare_rescue_activation(
+    session: TutoringSession,
+    preferred_language: LearningLanguage = "english",
+    explicit_video_request: bool = False,
+) -> str:
+    """Record rescue activation state before/during recommendation generation."""
+    session.preferred_language = preferred_language
+    session.rescue_active = True
+    if explicit_video_request:
+        trigger = "Student requested a video explanation ('Learn with a Video')."
+        if session.learning_state not in (
+            TutoringState.RESOURCE_RECOMMENDATION,
+            TutoringState.RESOURCE_ASSISTED_LEARNING,
+        ):
+            session.rescue_cycles = min(2, session.rescue_cycles + 1)
+    else:
+        trigger = session.rescue_trigger_reason or (
+            f"Activated after {session.consecutive_incorrect} unsuccessful attempts across multiple strategies."
+        )
+    session.rescue_trigger_reason = trigger
+    if session.learning_state not in (
+        TutoringState.RESOURCE_RECOMMENDATION,
+        TutoringState.RESOURCE_ASSISTED_LEARNING,
+    ):
+        session.learning_state = TutoringState.RESOURCE_RECOMMENDATION
+        session.reasoning_map.current_learning_state = TutoringState.RESOURCE_RECOMMENDATION
+        session.strategy_timeline.append(
+            StrategyTimelineEntry(
+                turn_number=session.turn_count,
+                state=TutoringState.RESOURCE_RECOMMENDATION,
+                strategy=TeachingStrategy.VISUAL_EXPLANATIONS,
+                reason=trigger,
+            )
+        )
+    _append_milestone(session, "Smart Learning Rescue activated")
+    return trigger
+
+
+def record_rescue_delivery(
+    session: TutoringSession,
+    rec_response: RecommendationResponse,
+) -> None:
+    """Update session state and journey log after real YouTube recommendations are retrieved."""
+    session.active_rescue = rec_response
+    _append_milestone(session, "Concept-specific YouTube search performed")
+    if rec_response.recommendations:
+        existing_ids = {v.video_id for v in session.recommended_videos_history}
+        for v in rec_response.recommendations:
+            if v.video_id not in session.previously_recommended_video_ids:
+                session.previously_recommended_video_ids.append(v.video_id)
+            if v.video_id not in existing_ids:
+                session.recommended_videos_history.append(v)
+        if session.learning_state != TutoringState.RESOURCE_ASSISTED_LEARNING:
+            session.learning_state = TutoringState.RESOURCE_ASSISTED_LEARNING
+            session.reasoning_map.current_learning_state = TutoringState.RESOURCE_ASSISTED_LEARNING
+            session.strategy_timeline.append(
+                StrategyTimelineEntry(
+                    turn_number=session.turn_count,
+                    state=TutoringState.RESOURCE_ASSISTED_LEARNING,
+                    strategy=TeachingStrategy.VISUAL_EXPLANATIONS,
+                    reason=f"Delivered {len(rec_response.recommendations)} personalized video recommendation(s) in {rec_response.preferred_language}.",
+                )
+            )
+        _append_milestone(
+            session,
+            f"Recommended {len(rec_response.recommendations)} personalized educational video(s)",
+        )
+
+
+def apply_resource_feedback(
+    session: TutoringSession,
+    req: ResourceFeedbackRequest,
+) -> TutorTurnResponse:
+    """Process student interactions with recommended videos safely without faking mastery."""
+    prev_state = session.learning_state
+    session.turn_count += 1
+    if req.preferred_language:
+        session.preferred_language = req.preferred_language
+
+    verification_status = VerificationStatus.UNAVAILABLE
+    verification_note = ""
+
+    if req.action == "watched_video":
+        if req.video_id and req.video_id not in session.watched_video_ids:
+            session.watched_video_ids.append(req.video_id)
+        session.rescue_active = False
+        prompt, expected, concept = _post_video_assessment_for(session, video_id=req.video_id)
+        session.current_post_video_prompt = prompt
+        session.current_post_video_expected = expected
+        session.current_post_video_concept = concept
+        session.current_post_video_id = req.video_id
+
+        next_state = TutoringState.POST_RESOURCE_ASSESSMENT
+        next_strategy = TeachingStrategy.PREREQUISITE_MICRO_EXERCISES
+        tutor_reply = (
+            "Thanks for watching the video! Watching a video alone doesn't prove we've nailed it yet, "
+            f"so let's do a quick check together:\n\n{prompt}"
+        )
+        transition_reason = (
+            "Student self-reported watching recommended video; asking concept verification question."
+        )
+        _append_milestone(session, "Student reported watching a video")
+        _append_milestone(session, "Post-video assessment started")
+    else:
+        session.rescue_active = False
+        if session.rescue_cycles >= 2 and session.prereq_failures >= 2:
+            next_state = TutoringState.NEEDS_ADDITIONAL_SUPPORT
+            next_strategy = TeachingStrategy.WORKED_EXAMPLES
+            tutor_reply = _build_worked_example_message(session)
+            transition_reason = (
+                "Student exited rescue after repeated difficulties; providing worked example and suggesting teacher support."
+            )
+            _append_milestone(session, "Additional human support & worked example provided")
+        else:
+            next_state = TutoringState.PREREQUISITE_REPAIR
+            next_strategy = _pick_next_strategy(
+                session.attempted_strategies, TeachingStrategy.CONCRETE_ANALOGIES
+            )
+            prompt, expected, _ = _prereq_exercise_for(session)
+            session.current_prereq_prompt = prompt
+            session.current_prereq_expected = expected
+            tutor_reply = (
+                "Got it—let's keep working step by step with the AI tutor.\n\n"
+                f"{prompt}"
+            )
+            transition_reason = (
+                "Student skipped/exited video recommendations to continue with AI tutor."
+            )
+            _append_milestone(session, "Continued with AI tutor")
+
+    session.learning_state = next_state
+    session.selected_strategy = next_strategy
+    session.reasoning_map.current_learning_state = next_state
+    if next_strategy not in session.attempted_strategies:
+        session.attempted_strategies.append(next_strategy)
+    session.last_tutor_question = tutor_reply
+
+    vis = build_visualization(session, next_strategy, next_state)
+    session.visualization = vis
+    session.strategy_timeline.append(
+        StrategyTimelineEntry(
+            turn_number=session.turn_count,
+            state=next_state,
+            strategy=next_strategy,
+            reason=transition_reason,
+        )
+    )
+    session.messages.append(
+        ChatMessage(
+            id=uuid.uuid4().hex[:8],
+            role="tutor",
+            content=tutor_reply,
+            strategy=next_strategy,
+            state=next_state,
+            visualization=vis,
+        )
+    )
+
+    return TutorTurnResponse(
+        session_id=session.session_id,
+        mode=session.mode,
+        tutor_message=tutor_reply,
+        selected_strategy=next_strategy,
+        learning_state=next_state,
+        previous_state=prev_state,
+        hint_level=session.hint_level,
+        diagnostic_evidence=session.reasoning_map.diagnostic_evidence,
+        verification_status=verification_status,
+        verification_note=verification_note,
+        visualization=vis,
+        reasoning_map=session.reasoning_map,
+        strategy_timeline=session.strategy_timeline,
+        transfer_question=session.transfer_question,
+        requires_reasoning_input=(next_state == TutoringState.POST_RESOURCE_ASSESSMENT),
+        rescue_recommended=False,
+        rescue_trigger_reason=session.rescue_trigger_reason,
+        preferred_language=session.preferred_language,
+        post_video_question=session.current_post_video_prompt,
     )
 
 
@@ -1249,4 +1767,8 @@ def build_session_summary(session: TutoringSession) -> SessionSummaryResponse:
         recommendations=recommendations,
         strategy_timeline=session.strategy_timeline,
         diagnostic_evidence=session.reasoning_map.diagnostic_evidence,
+        recommended_videos_history=session.recommended_videos_history,
+        watched_video_ids=session.watched_video_ids,
+        post_resource_assessments=session.post_resource_assessments,
+        journey_milestones=session.journey_milestones,
     )

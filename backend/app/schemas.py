@@ -16,10 +16,23 @@ class TutoringState(str, Enum):
     DIAGNOSING = "DIAGNOSING"
     GUIDED_LEARNING = "GUIDED_LEARNING"
     PREREQUISITE_REPAIR = "PREREQUISITE_REPAIR"
+    RESOURCE_RECOMMENDATION = "RESOURCE_RECOMMENDATION"
+    RESOURCE_ASSISTED_LEARNING = "RESOURCE_ASSISTED_LEARNING"
+    POST_RESOURCE_ASSESSMENT = "POST_RESOURCE_ASSESSMENT"
+    RESUME_ORIGINAL_PROBLEM = "RESUME_ORIGINAL_PROBLEM"
     INDEPENDENT_CORRECTION = "INDEPENDENT_CORRECTION"
     TRANSFER_CHECK = "TRANSFER_CHECK"
     UNDERSTANDING_DEMONSTRATED = "UNDERSTANDING_DEMONSTRATED"
     NEEDS_ADDITIONAL_SUPPORT = "NEEDS_ADDITIONAL_SUPPORT"
+
+
+LearningLanguage = Literal["english", "hindi", "hinglish"]
+RecommendationType = Literal[
+    "prerequisite_concept",
+    "visual_explanation",
+    "similar_problem",
+    "original_problem_solution",
+]
 
 
 class TeachingStrategy(str, Enum):
@@ -232,6 +245,110 @@ class StudentEvaluation(BaseModel):
     extracted_math_answer: Optional[str] = None
     tutor_reply: str = Field(min_length=1, max_length=1500)
     suggest_prerequisite_repair: bool = False
+    explicit_video_request: bool = False
+    solve_original_video_request: bool = False
+
+
+class SearchQuerySpec(BaseModel):
+    query: str = Field(min_length=3, max_length=160)
+    purpose: str = Field(min_length=3, max_length=250)
+    target_type: RecommendationType
+    priority: int = Field(default=1, ge=1, le=5)
+
+
+class GeneratedSearchPlan(BaseModel):
+    target_concept: str = Field(min_length=2, max_length=200)
+    prerequisite_focus: str = Field(min_length=2, max_length=250)
+    language: LearningLanguage = "english"
+    queries: list[SearchQuerySpec] = Field(min_length=1, max_length=5)
+
+
+class RankedVideoChoice(BaseModel):
+    video_id: str = Field(min_length=4, max_length=32)
+    target_concept: str = Field(min_length=2, max_length=200)
+    recommendation_reason: str = Field(min_length=5, max_length=400)
+    recommendation_type: RecommendationType
+    difficulty_estimate: Literal["beginner", "intermediate", "class_10_standard"] = (
+        "class_10_standard"
+    )
+    language_if_known: Optional[str] = Field(default=None, max_length=64)
+
+
+class GeminiVideoRankingOutput(BaseModel):
+    selected_videos: list[RankedVideoChoice] = Field(default_factory=list, max_length=5)
+    selection_notes: str = Field(default="", max_length=400)
+
+
+class RecommendedVideo(BaseModel):
+    video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{6,20}$")
+    title: str
+    channel_name: str
+    description: str
+    thumbnail_url: str
+    video_url: str
+    duration_seconds: int = Field(ge=0)
+    duration_display: str
+    published_at: Optional[str] = None
+    target_concept: str
+    recommendation_reason: str
+    recommendation_type: RecommendationType
+    difficulty_estimate: Literal["beginner", "intermediate", "class_10_standard"] = (
+        "class_10_standard"
+    )
+    language_if_known: Optional[str] = None
+    embeddable: bool = True
+    caption_available: Optional[bool] = None
+    metadata_source: Literal["youtube_data_api_v3", "session_cache"] = "youtube_data_api_v3"
+
+
+class RecommendationRequest(BaseModel):
+    preferred_language: LearningLanguage = "english"
+    explicit_video_request: bool = False
+    solve_original_requested: bool = False
+    refresh: bool = False
+
+
+class RecommendationResponse(BaseModel):
+    session_id: str
+    learning_state: TutoringState
+    trigger_reason: str
+    identified_misconception: Optional[str] = None
+    missing_prerequisite: str
+    preferred_language: LearningLanguage = "english"
+    search_queries_used: list[str] = Field(default_factory=list)
+    recommendations: list[RecommendedVideo] = Field(default_factory=list)
+    results_source: Literal["live_youtube_api", "cached_youtube_api", "unavailable", "fallback"]
+    uncertainty_disclosure: str = (
+        "Relevance is estimated from retrieved YouTube titles, descriptions, and metadata; "
+        "the AI has not watched or verified the full video content."
+    )
+    error_message: Optional[str] = None
+    support_message: str = (
+        "Let's try learning this concept in a different way. I've found some videos that may help you understand the rule behind this step."
+    )
+
+
+class ResourceFeedbackRequest(BaseModel):
+    action: Literal[
+        "watched_video",
+        "continue_with_tutor",
+        "skip_recommendations",
+        "show_other_resources",
+    ]
+    video_id: Optional[str] = Field(default=None, max_length=32)
+    preferred_language: Optional[LearningLanguage] = None
+
+
+class PostResourceAssessmentResult(BaseModel):
+    video_id: Optional[str] = None
+    concept: str
+    question: str
+    expected_answer: str
+    passed: bool = False
+    student_answer: Optional[str] = None
+    recorded_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
 
 
 class TutorTurnResponse(BaseModel):
@@ -250,6 +367,10 @@ class TutorTurnResponse(BaseModel):
     strategy_timeline: list[StrategyTimelineEntry] = Field(default_factory=list)
     transfer_question: Optional[TransferQuestion] = None
     requires_reasoning_input: bool = False
+    rescue_recommended: bool = False
+    rescue_trigger_reason: Optional[str] = None
+    preferred_language: LearningLanguage = "english"
+    post_video_question: Optional[str] = None
 
 
 class SessionDetailResponse(BaseModel):
@@ -268,6 +389,18 @@ class SessionDetailResponse(BaseModel):
     messages: list[ChatMessage]
     transfer_question: Optional[TransferQuestion] = None
     visualization: VisualizationSpec
+    preferred_language: LearningLanguage = "english"
+    consecutive_incorrect: int = 0
+    consecutive_confused: int = 0
+    total_unsuccessful_attempts: int = 0
+    rescue_active: bool = False
+    rescue_trigger_reason: Optional[str] = None
+    active_rescue: Optional[RecommendationResponse] = None
+    recommended_videos_history: list[RecommendedVideo] = Field(default_factory=list)
+    watched_video_ids: list[str] = Field(default_factory=list)
+    post_resource_assessments: list[PostResourceAssessmentResult] = Field(default_factory=list)
+    post_video_question: Optional[str] = None
+    journey_milestones: list[str] = Field(default_factory=list)
 
 
 class SessionSummaryResponse(BaseModel):
@@ -289,6 +422,10 @@ class SessionSummaryResponse(BaseModel):
     recommendations: list[str]
     strategy_timeline: list[StrategyTimelineEntry]
     diagnostic_evidence: list[DiagnosticEvidenceItem]
+    recommended_videos_history: list[RecommendedVideo] = Field(default_factory=list)
+    watched_video_ids: list[str] = Field(default_factory=list)
+    post_resource_assessments: list[PostResourceAssessmentResult] = Field(default_factory=list)
+    journey_milestones: list[str] = Field(default_factory=list)
 
 
 class HealthResponse(BaseModel):
@@ -296,6 +433,8 @@ class HealthResponse(BaseModel):
     gemini_configured: bool
     gemini_model: str
     sympy_available: bool
+    youtube_recommendations_enabled: bool = False
+    youtube_configured: bool = False
 
 
 class VerifyStepsRequest(BaseModel):

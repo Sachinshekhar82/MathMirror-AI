@@ -170,13 +170,25 @@ def test_qa_02_scenario_b_persistent_confusion_real_ai_e2e():
         assert r3["learning_state"] == "PREREQUISITE_REPAIR"
         assert r3["selected_strategy"] != "prerequisite_micro_exercises"
 
-        # Turn 4: Fails again -> NEEDS_ADDITIONAL_SUPPORT with worked example, never fake mastery
+        # Turn 4: Fails again -> triggers Smart Learning Rescue instead of giving up prematurely
         r4 = client.post(
             f"/api/session/{sid}/respond",
             json={"student_message": "Still stuck, maybe x = 8?", "is_confused": True},
         ).json()
-        assert r4["learning_state"] == "NEEDS_ADDITIONAL_SUPPORT"
-        assert r4["selected_strategy"] == "worked_examples"
+        assert r4["learning_state"] == "RESOURCE_RECOMMENDATION"
+        assert r4["rescue_recommended"] is True
+
+        # Student skips videos and fails one more check -> NEEDS_ADDITIONAL_SUPPORT without fake mastery
+        client.post(
+            f"/api/session/{sid}/resource-feedback",
+            json={"action": "skip_recommendations", "preferred_language": "english"},
+        )
+        r5 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "I still don't get it.", "is_confused": True},
+        ).json()
+        assert r5["learning_state"] == "NEEDS_ADDITIONAL_SUPPORT"
+        assert r5["selected_strategy"] == "worked_examples"
 
         summary = client.get(f"/api/session/{sid}/summary").json()
         assert summary["understanding_demonstrated"] is False

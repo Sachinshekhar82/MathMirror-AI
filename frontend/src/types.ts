@@ -4,10 +4,21 @@ export type TutoringState =
   | "DIAGNOSING"
   | "GUIDED_LEARNING"
   | "PREREQUISITE_REPAIR"
+  | "RESOURCE_RECOMMENDATION"
+  | "RESOURCE_ASSISTED_LEARNING"
+  | "POST_RESOURCE_ASSESSMENT"
+  | "RESUME_ORIGINAL_PROBLEM"
   | "INDEPENDENT_CORRECTION"
   | "TRANSFER_CHECK"
   | "UNDERSTANDING_DEMONSTRATED"
   | "NEEDS_ADDITIONAL_SUPPORT";
+
+export type LearningLanguage = "english" | "hindi" | "hinglish";
+export type RecommendationType =
+  | "prerequisite_concept"
+  | "visual_explanation"
+  | "similar_problem"
+  | "original_problem_solution";
 
 export type TeachingStrategy =
   | "socratic_questioning"
@@ -157,6 +168,51 @@ export interface ChatMessage {
   timestamp: string;
 }
 
+export interface RecommendedVideo {
+  video_id: string;
+  title: string;
+  channel_name: string;
+  description: string;
+  thumbnail_url: string;
+  video_url: string;
+  duration_seconds: number;
+  duration_display: string;
+  published_at?: string | null;
+  target_concept: string;
+  recommendation_reason: string;
+  recommendation_type: RecommendationType;
+  difficulty_estimate: "beginner" | "intermediate" | "class_10_standard";
+  language_if_known?: string | null;
+  embeddable: boolean;
+  caption_available?: boolean | null;
+  metadata_source: "youtube_data_api_v3" | "session_cache";
+}
+
+export interface RecommendationResponse {
+  session_id: string;
+  learning_state: TutoringState;
+  trigger_reason: string;
+  identified_misconception?: string | null;
+  missing_prerequisite: string;
+  preferred_language: LearningLanguage;
+  search_queries_used: string[];
+  recommendations: RecommendedVideo[];
+  results_source: "live_youtube_api" | "cached_youtube_api" | "unavailable" | "fallback";
+  uncertainty_disclosure: string;
+  error_message?: string | null;
+  support_message: string;
+}
+
+export interface PostResourceAssessmentResult {
+  video_id?: string | null;
+  concept: string;
+  question: string;
+  expected_answer: string;
+  passed: boolean;
+  student_answer?: string | null;
+  recorded_at: string;
+}
+
 export interface TutorTurnResponse {
   session_id: string;
   mode: "real_ai";
@@ -173,6 +229,10 @@ export interface TutorTurnResponse {
   strategy_timeline: StrategyTimelineEntry[];
   transfer_question: TransferQuestion | null;
   requires_reasoning_input: boolean;
+  rescue_recommended?: boolean;
+  rescue_trigger_reason?: string | null;
+  preferred_language?: LearningLanguage;
+  post_video_question?: string | null;
 }
 
 export interface SessionDetailResponse {
@@ -191,6 +251,18 @@ export interface SessionDetailResponse {
   messages: ChatMessage[];
   transfer_question: TransferQuestion | null;
   visualization: VisualizationSpec;
+  preferred_language: LearningLanguage;
+  consecutive_incorrect: number;
+  consecutive_confused: number;
+  total_unsuccessful_attempts: number;
+  rescue_active: boolean;
+  rescue_trigger_reason?: string | null;
+  active_rescue?: RecommendationResponse | null;
+  recommended_videos_history: RecommendedVideo[];
+  watched_video_ids: string[];
+  post_resource_assessments: PostResourceAssessmentResult[];
+  post_video_question?: string | null;
+  journey_milestones: string[];
 }
 
 export interface SessionSummaryResponse {
@@ -212,6 +284,10 @@ export interface SessionSummaryResponse {
   recommendations: string[];
   strategy_timeline: StrategyTimelineEntry[];
   diagnostic_evidence: DiagnosticEvidenceItem[];
+  recommended_videos_history?: RecommendedVideo[];
+  watched_video_ids?: string[];
+  post_resource_assessments?: PostResourceAssessmentResult[];
+  journey_milestones?: string[];
 }
 
 export interface HealthResponse {
@@ -219,6 +295,8 @@ export interface HealthResponse {
   gemini_configured: boolean;
   gemini_model: string;
   sympy_available: boolean;
+  youtube_recommendations_enabled?: boolean;
+  youtube_configured?: boolean;
 }
 
 export type AppView =

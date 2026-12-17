@@ -1,7 +1,9 @@
 import type {
   AnalysisResult,
   HealthResponse,
+  LearningLanguage,
   ReasoningStep,
+  RecommendationResponse,
   SessionDetailResponse,
   SessionSummaryResponse,
   TutorTurnResponse,
@@ -168,4 +170,45 @@ export async function getSessionSummary(
   sessionId: string
 ): Promise<SessionSummaryResponse> {
   return requestJson<SessionSummaryResponse>(`/api/session/${sessionId}/summary`);
+}
+
+export async function requestRecommendations(
+  sessionId: string,
+  payload: {
+    preferred_language: LearningLanguage;
+    explicit_video_request?: boolean;
+    solve_original_requested?: boolean;
+    refresh?: boolean;
+  }
+): Promise<RecommendationResponse> {
+  return requestJson<RecommendationResponse>(
+    `/api/session/${sessionId}/recommendations`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function submitResourceFeedback(
+  sessionId: string,
+  payload: {
+    action:
+      | "watched_video"
+      | "continue_with_tutor"
+      | "skip_recommendations"
+      | "show_other_resources";
+    video_id?: string | null;
+    preferred_language?: LearningLanguage;
+  }
+): Promise<TutorTurnResponse> {
+  return requestJson<TutorTurnResponse>(
+    `/api/session/${sessionId}/resource-feedback`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
 }

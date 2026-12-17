@@ -21,3 +21,17 @@ services:
         value: "10"
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: YOUTUBE_RECOMMENDATIONS_ENABLED
+        value: "true"
+      - key: YOUTUBE_MAX_RESULTS
+        value: "3"
+      - key: CONFUSION_THRESHOLD
+        value: "3"
+      - key: YOUTUBE_REGION_CODE
+        value: IN
+      - key: YOUTUBE_REQUEST_TIMEOUT
+        value: "10"
+      - key: YOUTUBE_CACHE_TTL
+        value: "3600"

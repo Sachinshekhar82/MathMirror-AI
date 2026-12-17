@@ -125,6 +125,8 @@ RULES:
 16. Extract any candidate math answer into `extracted_math_answer` (plain algebra like `x = 2 or x = 3` or `x = 5`) and return structured JSON matching the provided StudentEvaluation response schema.
 17. Do not reveal private internal reasoning. Provide concise educational explanations and observable mathematical evidence.
 18. You already have the student's transcribed steps in `reasoning_steps`; NEVER ask the student to re-type or tell you what they wrote in a step that is already visible in `reasoning_steps`.
+19. Contextually detect confusion from natural-language expressions (including English, Hindi, and Hinglish such as "I don't understand", "Why does this happen?", "I cannot solve this", "Please explain again", "I don't know", "Mujhe samajh nahi aaya") by setting `understanding_status = "confused"` and `demonstrated_reasoning_valid = false`.
+20. If the student asks to watch a video or requests a video explanation (e.g., "Can you show me a video?"), set `explicit_video_request = true`. If they specifically ask for a video solving the exact original problem, also set `solve_original_video_request = true`.
 """
 
 
@@ -144,6 +146,19 @@ class GeminiService:
         return genai.Client(
             api_key=self.settings.gemini_api_key,
             http_options=types.HttpOptions(timeout=timeout_ms),
+        )
+
+    async def generate_structured_json(
+        self,
+        contents: list,
+        system_instruction: str,
+        response_schema: type,
+    ) -> str:
+        """Public helper for generating Pydantic-validated JSON from Gemini."""
+        return await self._generate_json(
+            contents=contents,
+            system_instruction=system_instruction,
+            response_schema=response_schema,
         )
 
     async def _generate_json(

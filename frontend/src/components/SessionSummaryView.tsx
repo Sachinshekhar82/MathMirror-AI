@@ -163,6 +163,20 @@ export function SessionSummaryView({
               ))}
             </div>
           </div>
+          {summary.recommended_videos_history && summary.recommended_videos_history.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 text-xs text-slate-700 space-y-1">
+              <div className="font-bold text-slate-600 uppercase">Smart Learning Rescue</div>
+              <p>
+                Videos recommended: <strong>{summary.recommended_videos_history.length}</strong> •
+                Student-reported watched: <strong>{summary.watched_video_ids?.length || 0}</strong> •
+                Post-video checks passed:{" "}
+                <strong>
+                  {(summary.post_resource_assessments || []).filter((a) => a.passed).length}/
+                  {(summary.post_resource_assessments || []).length}
+                </strong>
+              </p>
+            </div>
+          )}
         </section>
       </div>
     </div>

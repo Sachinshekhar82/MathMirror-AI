@@ -28,160 +28,217 @@ def _make_blurry_png_bytes() -> bytes:
     return buf.getvalue()
 
 
-def test_qa_01_scenario_a_quick_learner_offline_demo_e2e():
-    demo = client.get("/api/demo/scenario_a").json()
-    assert demo["analysis_source"] == "offline_demo"
-    assert demo["first_breakdown_step"] == 3
+def test_qa_01_scenario_a_quick_learner_real_ai_e2e():
+    class _ScenarioAGemini:
+        async def evaluate_student_response(self, session, student_message, reasoning_explanation=None, is_confused=False):
+            if session.learning_state == TutoringState.DIAGNOSING:
+                return StudentEvaluation(
+                    understanding_status="correct",
+                    demonstrated_reasoning_valid=True,
+                    tutor_reply="Exactly! Now write the corrected solution for the original quadratic.",
+                )
+            extracted = "x = 2 or x = 3" if "(x - 2)(x - 3)" in student_message else student_message
+            return StudentEvaluation(
+                understanding_status="correct",
+                demonstrated_reasoning_valid=bool(reasoning_explanation),
+                extracted_math_answer=extracted,
+                tutor_reply="Verified!",
+            )
 
-    s = client.post(
-        "/api/session",
-        json={
-            "original_question": demo["original_question"],
-            "student_solution_raw": demo["student_solution_raw"],
-            "reasoning_steps": demo["reasoning_steps"],
-            "first_breakdown_step": demo["first_breakdown_step"],
-            "first_breakdown_reason": demo["first_breakdown_reason"],
-            "alternative_interpretations": demo["alternative_interpretations"],
-            "potential_misconceptions": demo["potential_misconceptions"],
-            "missing_prerequisites": demo["missing_prerequisites"],
-            "transcription_uncertainty": demo["transcription_uncertainty"],
-            "mode": "offline_demo",
-            "demo_scenario_id": "scenario_a",
-        },
-    ).json()
-    sid = s["session_id"]
-    assert s["is_offline_demo"] is True
-    assert "OFFLINE SCRIPTED DEMO" in s["demo_banner"]
-    assert s["learning_state"] == "DIAGNOSING"
+    app.dependency_overrides[get_gemini_service] = lambda: _ScenarioAGemini()
+    try:
+        demo = client.get("/api/demo/scenario_a").json()
+        assert demo["analysis_source"] == "demo_prefill"
+        assert demo["first_breakdown_step"] == 3
 
-    # Turn 1: Quick recognition
-    r1 = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "I removed x from the left side without dividing -6 by x on both sides."},
-    ).json()
-    assert r1["learning_state"] == "INDEPENDENT_CORRECTION"
+        s = client.post(
+            "/api/session",
+            json={
+                "original_question": demo["original_question"],
+                "student_solution_raw": demo["student_solution_raw"],
+                "reasoning_steps": demo["reasoning_steps"],
+                "first_breakdown_step": demo["first_breakdown_step"],
+                "first_breakdown_reason": demo["first_breakdown_reason"],
+                "alternative_interpretations": demo["alternative_interpretations"],
+                "potential_misconceptions": demo["potential_misconceptions"],
+                "missing_prerequisites": demo["missing_prerequisites"],
+                "transcription_uncertainty": demo["transcription_uncertainty"],
+                "mode": "real_ai",
+                "demo_scenario_id": "scenario_a",
+            },
+        ).json()
+        sid = s["session_id"]
+        assert s["mode"] == "real_ai"
+        assert s["learning_state"] == "DIAGNOSING"
 
-    # Turn 2: Mixed prose + math correction -> SymPy must extract & verify
-    r2 = client.post(
-        f"/api/session/{sid}/respond",
-        json={
-            "student_message": "(x - 2)(x - 3) = 0, so x = 2 or x = 3",
-            "reasoning_explanation": "Factored x^2 - 5x + 6 = 0 and used zero-product property.",
-        },
-    ).json()
-    assert r2["learning_state"] == "TRANSFER_CHECK"
-    assert r2["verification_status"] == "verified_valid"
-    assert r2["transfer_question"]["verified_by_sympy"] is True
+        # Turn 1: Quick recognition
+        r1 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "I removed x from the left side without dividing -6 by x on both sides."},
+        ).json()
+        assert r1["learning_state"] == "INDEPENDENT_CORRECTION"
 
-    # Turn 3: Solve transfer question with valid reasoning
-    r3 = client.post(
-        f"/api/session/{sid}/respond",
-        json={
-            "student_message": r2["transfer_question"]["expected_answer"],
-            "reasoning_explanation": "Factored into (x - 3)(x - 4) = 0 because -3 * -4 = 12 and -3 + -4 = -7.",
-        },
-    ).json()
-    assert r3["learning_state"] == "UNDERSTANDING_DEMONSTRATED"
+        # Turn 2: Mixed prose + math correction -> SymPy must extract & verify
+        r2 = client.post(
+            f"/api/session/{sid}/respond",
+            json={
+                "student_message": "(x - 2)(x - 3) = 0, so x = 2 or x = 3",
+                "reasoning_explanation": "Factored x^2 - 5x + 6 = 0 and used zero-product property.",
+            },
+        ).json()
+        assert r2["learning_state"] == "TRANSFER_CHECK"
+        assert r2["verification_status"] == "verified_valid"
+        assert r2["transfer_question"]["verified_by_sympy"] is True
 
-    summary = client.get(f"/api/session/{sid}/summary").json()
-    assert summary["understanding_demonstrated"] is True
-    assert summary["transfer_passed"] is True
+        # Turn 3: Solve transfer question with valid reasoning
+        r3 = client.post(
+            f"/api/session/{sid}/respond",
+            json={
+                "student_message": r2["transfer_question"]["expected_answer"],
+                "reasoning_explanation": "Factored into (x - 3)(x - 4) = 0 because -3 * -4 = 12 and -3 + -4 = -7.",
+            },
+        ).json()
+        assert r3["learning_state"] == "UNDERSTANDING_DEMONSTRATED"
+
+        summary = client.get(f"/api/session/{sid}/summary").json()
+        assert summary["understanding_demonstrated"] is True
+        assert summary["transfer_passed"] is True
+    finally:
+        app.dependency_overrides.clear()
 
 
-def test_qa_02_scenario_b_persistent_confusion_offline_demo_e2e():
-    demo = client.get("/api/demo/scenario_b").json()
-    s = client.post(
-        "/api/session",
-        json={
-            "original_question": demo["original_question"],
-            "student_solution_raw": demo["student_solution_raw"],
-            "reasoning_steps": demo["reasoning_steps"],
-            "first_breakdown_step": demo["first_breakdown_step"],
-            "first_breakdown_reason": demo["first_breakdown_reason"],
-            "alternative_interpretations": demo["alternative_interpretations"],
-            "potential_misconceptions": demo["potential_misconceptions"],
-            "missing_prerequisites": demo["missing_prerequisites"],
-            "transcription_uncertainty": demo["transcription_uncertainty"],
-            "mode": "offline_demo",
-            "demo_scenario_id": "scenario_b",
-        },
-    ).json()
-    sid = s["session_id"]
-    assert s["mode"] == "offline_demo"
+def test_qa_02_scenario_b_persistent_confusion_real_ai_e2e():
+    class _ScenarioBGemini:
+        async def evaluate_student_response(self, session, student_message, reasoning_explanation=None, is_confused=False):
+            if is_confused:
+                return StudentEvaluation(
+                    understanding_status="confused",
+                    demonstrated_reasoning_valid=False,
+                    tutor_reply="Let's try a different concrete way to see this.",
+                )
+            return StudentEvaluation(
+                understanding_status="incorrect",
+                demonstrated_reasoning_valid=False,
+                extracted_math_answer=student_message,
+                tutor_reply="Notice both sides must stay equal.",
+            )
 
-    # Turn 1: Misconception response
-    r1 = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "I cancelled x because x is outside the bracket."},
-    ).json()
-    assert r1["learning_state"] == "GUIDED_LEARNING"
-    assert r1["selected_strategy"] != s["selected_strategy"]
-    assert r1["visualization"]["kind"] == "balance_scale"
+    app.dependency_overrides[get_gemini_service] = lambda: _ScenarioBGemini()
+    try:
+        demo = client.get("/api/demo/scenario_b").json()
+        s = client.post(
+            "/api/session",
+            json={
+                "original_question": demo["original_question"],
+                "student_solution_raw": demo["student_solution_raw"],
+                "reasoning_steps": demo["reasoning_steps"],
+                "first_breakdown_step": demo["first_breakdown_step"],
+                "first_breakdown_reason": demo["first_breakdown_reason"],
+                "alternative_interpretations": demo["alternative_interpretations"],
+                "potential_misconceptions": demo["potential_misconceptions"],
+                "missing_prerequisites": demo["missing_prerequisites"],
+                "transcription_uncertainty": demo["transcription_uncertainty"],
+                "mode": "real_ai",
+                "demo_scenario_id": "scenario_b",
+            },
+        ).json()
+        sid = s["session_id"]
+        assert s["mode"] == "real_ai"
 
-    # Turn 2: Wrong guided answer -> Prerequisite repair
-    r2 = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "x = 20 because we multiply 10 by 2."},
-    ).json()
-    assert r2["learning_state"] == "PREREQUISITE_REPAIR"
-    assert r2["selected_strategy"] == "prerequisite_micro_exercises"
+        # Turn 1: Misconception response
+        r1 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "I cancelled x because x is outside the bracket."},
+        ).json()
+        assert r1["learning_state"] == "GUIDED_LEARNING"
+        assert r1["selected_strategy"] != s["selected_strategy"]
+        assert r1["visualization"]["kind"] == "balance_scale"
 
-    # Turn 3: Confused in prerequisite repair (1st failure) -> switches to analogy/visual without leaking x = 5
-    r3 = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "I am confused.", "is_confused": True},
-    ).json()
-    assert r3["learning_state"] == "PREREQUISITE_REPAIR"
-    assert r3["selected_strategy"] != "prerequisite_micro_exercises"
+        # Turn 2: Wrong guided answer -> Prerequisite repair
+        r2 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "x = 20 because we multiply 10 by 2."},
+        ).json()
+        assert r2["learning_state"] == "PREREQUISITE_REPAIR"
+        assert r2["selected_strategy"] == "prerequisite_micro_exercises"
 
-    # Turn 4: Fails again -> NEEDS_ADDITIONAL_SUPPORT with worked example, never fake mastery
-    r4 = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "Still stuck, maybe x = 8?", "is_confused": True},
-    ).json()
-    assert r4["learning_state"] == "NEEDS_ADDITIONAL_SUPPORT"
-    assert r4["selected_strategy"] == "worked_examples"
+        # Turn 3: Confused in prerequisite repair (1st failure) -> switches strategy without leaking x = 5
+        r3 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "I am confused.", "is_confused": True},
+        ).json()
+        assert r3["learning_state"] == "PREREQUISITE_REPAIR"
+        assert r3["selected_strategy"] != "prerequisite_micro_exercises"
 
-    summary = client.get(f"/api/session/{sid}/summary").json()
-    assert summary["understanding_demonstrated"] is False
-    assert summary["strategy_switches_count"] >= 3
+        # Turn 4: Fails again -> NEEDS_ADDITIONAL_SUPPORT with worked example, never fake mastery
+        r4 = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "Still stuck, maybe x = 8?", "is_confused": True},
+        ).json()
+        assert r4["learning_state"] == "NEEDS_ADDITIONAL_SUPPORT"
+        assert r4["selected_strategy"] == "worked_examples"
+
+        summary = client.get(f"/api/session/{sid}/summary").json()
+        assert summary["understanding_demonstrated"] is False
+        assert summary["strategy_switches_count"] >= 3
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_qa_03_whitespace_and_invalid_student_inputs():
-    demo = client.get("/api/demo/scenario_a").json()
-    s = client.post(
-        "/api/session",
-        json={
-            "original_question": demo["original_question"],
-            "student_solution_raw": demo["student_solution_raw"],
-            "reasoning_steps": demo["reasoning_steps"],
-            "first_breakdown_step": demo["first_breakdown_step"],
-            "mode": "offline_demo",
-        },
-    ).json()
-    sid = s["session_id"]
+    class _DummyGemini:
+        async def evaluate_student_response(self, session, student_message, reasoning_explanation=None, is_confused=False):
+            if session.learning_state == TutoringState.DIAGNOSING:
+                return StudentEvaluation(
+                    understanding_status="correct",
+                    demonstrated_reasoning_valid=True,
+                    tutor_reply="Now correct the original problem.",
+                )
+            return StudentEvaluation(
+                understanding_status="incorrect",
+                demonstrated_reasoning_valid=False,
+                extracted_math_answer=student_message,
+                tutor_reply="Please enter a valid mathematical step.",
+            )
 
-    # Whitespace-only message rejected with 422
-    r_ws = client.post(f"/api/session/{sid}/respond", json={"student_message": "    "})
-    assert r_ws.status_code == 422
+    app.dependency_overrides[get_gemini_service] = lambda: _DummyGemini()
+    try:
+        demo = client.get("/api/demo/scenario_a").json()
+        s = client.post(
+            "/api/session",
+            json={
+                "original_question": demo["original_question"],
+                "student_solution_raw": demo["student_solution_raw"],
+                "reasoning_steps": demo["reasoning_steps"],
+                "first_breakdown_step": demo["first_breakdown_step"],
+                "mode": "real_ai",
+            },
+        ).json()
+        sid = s["session_id"]
 
-    # Advance to INDEPENDENT_CORRECTION and send garbage + code injection
-    client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "I did not divide both sides by x."},
-    )
-    r_bad = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "banana"},
-    ).json()
-    assert r_bad["learning_state"] != "TRANSFER_CHECK"
+        # Whitespace-only message rejected with 422
+        r_ws = client.post(f"/api/session/{sid}/respond", json={"student_message": "    "})
+        assert r_ws.status_code == 422
 
-    # Malicious SymPy string
-    r_inj = client.post(
-        f"/api/session/{sid}/respond",
-        json={"student_message": "__import__('os').system('echo pwned')"},
-    ).json()
-    assert r_inj["learning_state"] != "TRANSFER_CHECK"
+        # Advance to INDEPENDENT_CORRECTION and send garbage + code injection
+        client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "I did not divide both sides by x."},
+        )
+        r_bad = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "banana"},
+        ).json()
+        assert r_bad["learning_state"] != "TRANSFER_CHECK"
+
+        # Malicious SymPy string
+        r_inj = client.post(
+            f"/api/session/{sid}/respond",
+            json={"student_message": "__import__('os').system('echo pwned')"},
+        ).json()
+        assert r_inj["learning_state"] != "TRANSFER_CHECK"
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_qa_04_unsupported_equation_marked_unavailable():
@@ -206,7 +263,7 @@ def test_qa_04_unsupported_equation_marked_unavailable():
             "student_solution_raw": "sin(x)^2 = 1 - cos(x)^2",
             "reasoning_steps": body["reasoning_steps"],
             "first_breakdown_step": 1,
-            "mode": "offline_demo",
+            "mode": "real_ai",
         },
     ).json()
     assert sess["verification_status"] == "unavailable"
@@ -334,7 +391,7 @@ def test_qa_06_api_failure_modes_on_analyze_and_respond():
         app.dependency_overrides.clear()
 
 
-def test_qa_07_real_ai_vs_offline_demo_distinction():
+def test_qa_07_real_ai_mode_enforced():
     demo = client.get("/api/demo/scenario_a").json()
     real_sess = client.post(
         "/api/session",
@@ -346,7 +403,7 @@ def test_qa_07_real_ai_vs_offline_demo_distinction():
             "mode": "real_ai",
         },
     ).json()
-    off_sess = client.post(
+    rejected = client.post(
         "/api/session",
         json={
             "original_question": demo["original_question"],
@@ -356,12 +413,7 @@ def test_qa_07_real_ai_vs_offline_demo_distinction():
             "mode": "offline_demo",
             "demo_scenario_id": "scenario_a",
         },
-    ).json()
+    )
 
     assert real_sess["mode"] == "real_ai"
-    assert real_sess["is_offline_demo"] is False
-    assert real_sess["demo_banner"] is None
-
-    assert off_sess["mode"] == "offline_demo"
-    assert off_sess["is_offline_demo"] is True
-    assert off_sess["demo_banner"] == "OFFLINE SCRIPTED DEMO — Not Live AI"
+    assert rejected.status_code == 422

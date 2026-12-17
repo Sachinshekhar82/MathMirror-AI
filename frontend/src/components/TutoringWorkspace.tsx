@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  AlertCircle,
   ArrowRight,
   CheckCircle2,
   HelpCircle,
@@ -176,16 +175,6 @@ export function TutoringWorkspace({
 
   return (
     <div className="space-y-4">
-      {session.is_offline_demo && (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-950 flex items-center gap-2"
-        >
-          <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
-          <span>OFFLINE SCRIPTED DEMO — Deterministic script, not live Gemini AI.</span>
-        </div>
-      )}
-
       {/* Mobile Tabs */}
       <div
         role="tablist"

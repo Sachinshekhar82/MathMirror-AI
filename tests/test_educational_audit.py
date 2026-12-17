@@ -1,6 +1,6 @@
 """Educational reasoning audit tests for MathMirror AI tutoring engine."""
 
-from app.demo_service import build_demo_analysis, evaluate_offline_demo_turn
+from app.demo_service import build_demo_analysis
 from app.schemas import (
     CreateSessionRequest,
     EvidenceStatus,
@@ -152,10 +152,6 @@ def test_prevents_premature_answer_disclosure_and_repetitive_explanations():
     )
     assert t2.learning_state == TutoringState.PREREQUISITE_REPAIR
     assert t2.tutor_message != same_text
-
-    # Offline demo in PREREQUISITE_REPAIR must not leak x = 5 on wrong attempt
-    ev_off = evaluate_offline_demo_turn(session, "x = 20")
-    assert "= 5" not in ev_off.tutor_reply
 
 
 def test_prevents_unsupported_mastery_claims():

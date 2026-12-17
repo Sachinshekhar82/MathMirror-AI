@@ -1063,12 +1063,6 @@ def apply_student_turn(
         strategy_timeline=session.strategy_timeline,
         transfer_question=session.transfer_question,
         requires_reasoning_input=(next_state == TutoringState.TRANSFER_CHECK),
-        is_offline_demo=(session.mode == "offline_demo"),
-        demo_banner=(
-            "OFFLINE SCRIPTED DEMO — Not Live AI"
-            if session.mode == "offline_demo"
-            else None
-        ),
     )
 
 
@@ -1194,12 +1188,6 @@ def apply_hint_request(
         strategy_timeline=session.strategy_timeline,
         transfer_question=session.transfer_question,
         requires_reasoning_input=(next_state == TutoringState.TRANSFER_CHECK),
-        is_offline_demo=(session.mode == "offline_demo"),
-        demo_banner=(
-            "OFFLINE SCRIPTED DEMO — Not Live AI"
-            if session.mode == "offline_demo"
-            else None
-        ),
     )
 
 

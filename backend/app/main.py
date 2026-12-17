@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings, get_settings
-from .demo_service import build_demo_analysis, evaluate_offline_demo_turn
+from .demo_service import build_demo_analysis
 from .gemini_service import GeminiService, GeminiServiceError
 from .schemas import (
     AnalysisResult,
@@ -306,12 +306,6 @@ async def create_session(req: CreateSessionRequest) -> TutorTurnResponse:
         requires_reasoning_input=(
             session.learning_state.value == "TRANSFER_CHECK"
         ),
-        is_offline_demo=(session.mode == "offline_demo"),
-        demo_banner=(
-            "OFFLINE SCRIPTED DEMO — Not Live AI"
-            if session.mode == "offline_demo"
-            else None
-        ),
     )
 
 
@@ -325,23 +319,15 @@ async def respond_to_session(
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found.")
 
-    if session.mode == "offline_demo":
-        evaluation = evaluate_offline_demo_turn(
+    try:
+        evaluation = await gemini.evaluate_student_response(
             session=session,
             student_message=req.student_message,
             reasoning_explanation=req.reasoning_explanation,
             is_confused=req.is_confused,
         )
-    else:
-        try:
-            evaluation = await gemini.evaluate_student_response(
-                session=session,
-                student_message=req.student_message,
-                reasoning_explanation=req.reasoning_explanation,
-                is_confused=req.is_confused,
-            )
-        except GeminiServiceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except GeminiServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     turn_response = apply_student_turn(
         session=session,
@@ -390,7 +376,6 @@ async def get_session(session_id: str) -> SessionDetailResponse:
         messages=session.messages,
         transfer_question=session.transfer_question,
         visualization=session.visualization,
-        is_offline_demo=(session.mode == "offline_demo"),
     )
 
 

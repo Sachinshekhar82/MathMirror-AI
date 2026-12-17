@@ -154,11 +154,11 @@ def test_end_to_end_analyze_and_tutoring_flow():
         app.dependency_overrides.clear()
 
 
-def test_offline_demo_mode_works_without_gemini_key():
+def test_demo_scenario_loads_for_real_ai_mode():
     demo_resp = client.get("/api/demo/scenario_b")
     assert demo_resp.status_code == 200
     demo = demo_resp.json()
-    assert demo["analysis_source"] == "offline_demo"
+    assert demo["analysis_source"] == "demo_prefill"
 
     sess_resp = client.post(
         "/api/session",
@@ -172,14 +172,23 @@ def test_offline_demo_mode_works_without_gemini_key():
             "potential_misconceptions": demo["potential_misconceptions"],
             "missing_prerequisites": demo["missing_prerequisites"],
             "transcription_uncertainty": demo["transcription_uncertainty"],
-            "mode": "offline_demo",
+            "mode": "real_ai",
             "demo_scenario_id": "scenario_b",
         },
     )
     assert sess_resp.status_code == 200
     data = sess_resp.json()
-    assert data["is_offline_demo"] is True
-    assert "OFFLINE SCRIPTED DEMO" in data["demo_banner"]
+    assert data["mode"] == "real_ai"
+
+    rejected = client.post(
+        "/api/session",
+        json={
+            "original_question": demo["original_question"],
+            "student_solution_raw": demo["student_solution_raw"],
+            "mode": "offline_demo",
+        },
+    )
+    assert rejected.status_code == 422
 
 
 def test_cors_allows_vercel_production_and_preview_origins():

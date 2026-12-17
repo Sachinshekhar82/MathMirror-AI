@@ -138,7 +138,7 @@ class GeminiService:
         if not self.settings.has_gemini_key:
             raise GeminiConfigError(
                 "GEMINI_API_KEY is not configured on the server. "
-                "Set GEMINI_API_KEY in backend/.env or use Offline Scripted Demo Mode."
+                "Set GEMINI_API_KEY in backend/.env."
             )
         timeout_ms = int(self.settings.gemini_timeout_seconds * 1000)
         return genai.Client(
@@ -199,7 +199,7 @@ class GeminiService:
                 msg = str(exc)
                 if code == 429 or "quota" in msg.lower() or "resource_exhausted" in msg.lower():
                     raise GeminiQuotaError(
-                        "Gemini API quota or rate limit exceeded. Please wait and retry, or explore Offline Scripted Demo Mode."
+                        "Gemini API quota or rate limit exceeded. Please wait and retry."
                     ) from exc
                 if code in (401, 403):
                     raise GeminiConfigError(

@@ -23,7 +23,7 @@ from .schemas import (
 @dataclass
 class TutoringSession:
     session_id: str
-    mode: Literal["real_ai", "offline_demo"]
+    mode: Literal["real_ai"]
     demo_scenario_id: Optional[str]
     original_question: str
     student_solution_raw: str

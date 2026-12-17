@@ -128,7 +128,7 @@ class AnalysisResult(BaseModel):
     clarification_prompt: Optional[str] = Field(default=None, max_length=500)
     sympy_report: Optional[SymPyAnalysisReport] = None
     prompt_injection_detected: bool = False
-    analysis_source: Literal["gemini", "offline_demo", "manual_or_reverified"] = "gemini"
+    analysis_source: Literal["gemini", "demo_prefill", "manual_or_reverified"] = "gemini"
     privacy_notice: str = (
         "Uploaded images are processed in-memory and sent to the configured Gemini API "
         "for analysis; MathMirror AI does not permanently store images."
@@ -208,7 +208,7 @@ class CreateSessionRequest(BaseModel):
     transcription_uncertainty: TranscriptionUncertainty = Field(
         default_factory=TranscriptionUncertainty
     )
-    mode: Literal["real_ai", "offline_demo"] = "real_ai"
+    mode: Literal["real_ai"] = "real_ai"
     demo_scenario_id: Optional[Literal["scenario_a", "scenario_b"]] = None
 
 
@@ -236,7 +236,7 @@ class StudentEvaluation(BaseModel):
 
 class TutorTurnResponse(BaseModel):
     session_id: str
-    mode: Literal["real_ai", "offline_demo"]
+    mode: Literal["real_ai"] = "real_ai"
     tutor_message: str
     selected_strategy: TeachingStrategy
     learning_state: TutoringState
@@ -250,13 +250,11 @@ class TutorTurnResponse(BaseModel):
     strategy_timeline: list[StrategyTimelineEntry] = Field(default_factory=list)
     transfer_question: Optional[TransferQuestion] = None
     requires_reasoning_input: bool = False
-    is_offline_demo: bool = False
-    demo_banner: Optional[str] = None
 
 
 class SessionDetailResponse(BaseModel):
     session_id: str
-    mode: Literal["real_ai", "offline_demo"]
+    mode: Literal["real_ai"] = "real_ai"
     demo_scenario_id: Optional[str] = None
     original_question: str
     student_solution_raw: str
@@ -270,12 +268,11 @@ class SessionDetailResponse(BaseModel):
     messages: list[ChatMessage]
     transfer_question: Optional[TransferQuestion] = None
     visualization: VisualizationSpec
-    is_offline_demo: bool = False
 
 
 class SessionSummaryResponse(BaseModel):
     session_id: str
-    mode: Literal["real_ai", "offline_demo"]
+    mode: Literal["real_ai"] = "real_ai"
     learning_state: TutoringState
     understanding_demonstrated: bool
     original_question: str

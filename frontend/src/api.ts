@@ -120,7 +120,7 @@ export async function createSession(payload: {
   potential_misconceptions: AnalysisResult["potential_misconceptions"];
   missing_prerequisites: string[];
   transcription_uncertainty: AnalysisResult["transcription_uncertainty"];
-  mode: "real_ai" | "offline_demo";
+  mode: "real_ai";
   demo_scenario_id?: "scenario_a" | "scenario_b" | null;
 }): Promise<TutorTurnResponse> {
   return requestJson<TutorTurnResponse>("/api/session", {

@@ -96,7 +96,7 @@ export interface AnalysisResult {
   clarification_prompt?: string | null;
   sympy_report: SymPyAnalysisReport | null;
   prompt_injection_detected: boolean;
-  analysis_source: "gemini" | "offline_demo" | "manual_or_reverified";
+  analysis_source: "gemini" | "demo_prefill" | "manual_or_reverified";
   privacy_notice: string;
 }
 
@@ -159,7 +159,7 @@ export interface ChatMessage {
 
 export interface TutorTurnResponse {
   session_id: string;
-  mode: "real_ai" | "offline_demo";
+  mode: "real_ai";
   tutor_message: string;
   selected_strategy: TeachingStrategy;
   learning_state: TutoringState;
@@ -173,13 +173,11 @@ export interface TutorTurnResponse {
   strategy_timeline: StrategyTimelineEntry[];
   transfer_question: TransferQuestion | null;
   requires_reasoning_input: boolean;
-  is_offline_demo: boolean;
-  demo_banner: string | null;
 }
 
 export interface SessionDetailResponse {
   session_id: string;
-  mode: "real_ai" | "offline_demo";
+  mode: "real_ai";
   demo_scenario_id: string | null;
   original_question: string;
   student_solution_raw: string;
@@ -193,12 +191,11 @@ export interface SessionDetailResponse {
   messages: ChatMessage[];
   transfer_question: TransferQuestion | null;
   visualization: VisualizationSpec;
-  is_offline_demo: boolean;
 }
 
 export interface SessionSummaryResponse {
   session_id: string;
-  mode: "real_ai" | "offline_demo";
+  mode: "real_ai";
   learning_state: TutoringState;
   understanding_demonstrated: boolean;
   original_question: string;

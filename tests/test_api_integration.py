@@ -180,3 +180,17 @@ def test_offline_demo_mode_works_without_gemini_key():
     data = sess_resp.json()
     assert data["is_offline_demo"] is True
     assert "OFFLINE SCRIPTED DEMO" in data["demo_banner"]
+
+
+def test_cors_allows_vercel_production_and_preview_origins():
+    for origin in (
+        "https://mathmirror-ai.vercel.app",
+        "https://mathmirror-a000xre0t-sachin-shekhars-projects.vercel.app",
+    ):
+        resp = client.get("/health", headers={"Origin": origin})
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == origin
+
+    disallowed = client.get("/health", headers={"Origin": "https://evil.example.com"})
+    assert disallowed.status_code == 200
+    assert "access-control-allow-origin" not in disallowed.headers

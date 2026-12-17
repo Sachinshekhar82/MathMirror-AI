@@ -188,6 +188,13 @@ export interface RecommendedVideo {
   metadata_source: "youtube_data_api_v3" | "session_cache";
 }
 
+export interface FallbackSearchLink {
+  label: string;
+  query: string;
+  search_url: string;
+  purpose: string;
+}
+
 export interface RecommendationResponse {
   session_id: string;
   learning_state: TutoringState;
@@ -197,6 +204,7 @@ export interface RecommendationResponse {
   preferred_language: LearningLanguage;
   search_queries_used: string[];
   recommendations: RecommendedVideo[];
+  fallback_search_links?: FallbackSearchLink[];
   results_source: "live_youtube_api" | "cached_youtube_api" | "unavailable" | "fallback";
   uncertainty_disclosure: string;
   error_message?: string | null;

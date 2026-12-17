@@ -127,6 +127,7 @@ RULES:
 18. You already have the student's transcribed steps in `reasoning_steps`; NEVER ask the student to re-type or tell you what they wrote in a step that is already visible in `reasoning_steps`.
 19. Contextually detect confusion from natural-language expressions (including English, Hindi, and Hinglish such as "I don't understand", "Why does this happen?", "I cannot solve this", "Please explain again", "I don't know", "Mujhe samajh nahi aaya") by setting `understanding_status = "confused"` and `demonstrated_reasoning_valid = false`.
 20. If the student asks to watch a video or requests a video explanation (e.g., "Can you show me a video?"), set `explicit_video_request = true`. If they specifically ask for a video solving the exact original problem, also set `solve_original_video_request = true`.
+21. When in `DIAGNOSING`, if the student accurately identifies WHY their breakdown step violated mathematical rules (e.g., removing a variable from only one side, misapplying zero-product property when RHS != 0, or a sign slip with valid explanation), set `understanding_status = "correct"` and `demonstrated_reasoning_valid = true` so the backend can advance them to `INDEPENDENT_CORRECTION`.
 """
 
 

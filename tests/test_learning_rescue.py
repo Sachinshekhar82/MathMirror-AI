@@ -6,6 +6,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from app.config import Settings
@@ -23,6 +24,7 @@ from app.services.youtube_service import (
     YouTubeConfigError,
     YouTubeQuotaError,
     YouTubeService,
+    YouTubeTimeoutError,
     parse_iso8601_duration,
 )
 from app.state_machine import apply_student_turn, create_tutoring_session
@@ -442,3 +444,86 @@ def test_api_recommendations_and_post_video_assessment_flow():
         assert len(summary["journey_milestones"]) >= 3
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.anyio
+async def test_youtube_timeout_and_fallback_search_links():
+    gemini = GeminiService(settings=Settings(GEMINI_API_KEY=""))
+    yt_no_key = YouTubeService(settings=Settings(YOUTUBE_API_KEY=""))
+    rec_no_key = RecommendationService(gemini, yt_no_key, Settings(YOUTUBE_MAX_RESULTS=3))
+
+    session = _new_demo_session("rescue-fallback-links")
+    resp_missing = await rec_no_key.recommend_for_session(
+        session=session,
+        preferred_language="hindi",
+        trigger_reason="3 consecutive confused turns",
+    )
+    assert resp_missing.results_source == "unavailable"
+    assert resp_missing.recommendations == []
+    assert "YOUTUBE_API_KEY" in (resp_missing.error_message or "")
+    assert len(resp_missing.fallback_search_links) >= 1
+    assert resp_missing.fallback_search_links[0].search_url.startswith(
+        "https://www.youtube.com/results?search_query="
+    )
+
+    # Timeout raises YouTubeTimeoutError and still produces fallback search links
+    yt_timeout = YouTubeService(settings=Settings(YOUTUBE_API_KEY="fake-yt", YOUTUBE_REQUEST_TIMEOUT=1.0))
+
+    class _TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            raise httpx.TimeoutException("timed out")
+
+    with patch("app.services.youtube_service.httpx.AsyncClient", _TimeoutClient):
+        with pytest.raises(YouTubeTimeoutError):
+            await yt_timeout.search_videos("algebra rules", "english")
+
+        rec_timeout = RecommendationService(gemini, yt_timeout, Settings())
+        resp_to = await rec_timeout.recommend_for_session(session=session, preferred_language="hinglish")
+        assert resp_to.results_source == "unavailable"
+        assert "timed out" in (resp_to.error_message or "").lower()
+        assert len(resp_to.fallback_search_links) >= 1
+
+
+def test_resource_feedback_show_other_resources_and_loop_prevention():
+    demo = client.get("/api/demo/scenario_b").json()
+    s = client.post(
+        "/api/session",
+        json={
+            "original_question": demo["original_question"],
+            "student_solution_raw": demo["student_solution_raw"],
+            "reasoning_steps": demo["reasoning_steps"],
+            "first_breakdown_step": demo["first_breakdown_step"],
+            "mode": "real_ai",
+        },
+    ).json()
+    sid = s["session_id"]
+
+    # First resource refresh keeps rescue active
+    r1 = client.post(
+        f"/api/session/{sid}/resource-feedback",
+        json={"action": "show_other_resources", "preferred_language": "hinglish"},
+    ).json()
+    assert r1["learning_state"] == "RESOURCE_RECOMMENDATION"
+    assert r1["preferred_language"] == "hinglish"
+
+    # Second refresh hits cycle limit 2 -> still offers one more if < 2, next one stops loop -> NEEDS_ADDITIONAL_SUPPORT
+    r2 = client.post(
+        f"/api/session/{sid}/resource-feedback",
+        json={"action": "show_other_resources", "preferred_language": "hinglish"},
+    ).json()
+    assert r2["learning_state"] == "RESOURCE_RECOMMENDATION"
+
+    r3 = client.post(
+        f"/api/session/{sid}/resource-feedback",
+        json={"action": "show_other_resources", "preferred_language": "hinglish"},
+    ).json()
+    assert r3["learning_state"] == "NEEDS_ADDITIONAL_SUPPORT"

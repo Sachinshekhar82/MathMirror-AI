@@ -308,6 +308,13 @@ class RecommendationRequest(BaseModel):
     refresh: bool = False
 
 
+class FallbackSearchLink(BaseModel):
+    label: str
+    query: str
+    search_url: str
+    purpose: str
+
+
 class RecommendationResponse(BaseModel):
     session_id: str
     learning_state: TutoringState
@@ -317,6 +324,7 @@ class RecommendationResponse(BaseModel):
     preferred_language: LearningLanguage = "english"
     search_queries_used: list[str] = Field(default_factory=list)
     recommendations: list[RecommendedVideo] = Field(default_factory=list)
+    fallback_search_links: list[FallbackSearchLink] = Field(default_factory=list)
     results_source: Literal["live_youtube_api", "cached_youtube_api", "unavailable", "fallback"]
     uncertainty_disclosure: str = (
         "Relevance is estimated from retrieved YouTube titles, descriptions, and metadata; "

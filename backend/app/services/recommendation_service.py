@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 from typing import Optional
+from urllib.parse import quote_plus
 
 from pydantic import ValidationError
 
 from ..config import Settings, get_settings
 from ..gemini_service import GeminiService, GeminiServiceError
 from ..schemas import (
+    FallbackSearchLink,
     GeminiVideoRankingOutput,
     GeneratedSearchPlan,
     LearningLanguage,
@@ -287,6 +289,22 @@ def _heuristic_rank_candidates(
     return selected
 
 
+def _build_fallback_search_links(plan: GeneratedSearchPlan) -> list[FallbackSearchLink]:
+    """Build official YouTube search URLs from generated queries when API results are unavailable."""
+    links: list[FallbackSearchLink] = []
+    for idx, q in enumerate(sorted(plan.queries, key=lambda x: x.priority)[:3], start=1):
+        encoded = quote_plus(q.query.strip())
+        links.append(
+            FallbackSearchLink(
+                label=f"YouTube Search {idx}: {q.target_type.replace('_', ' ').title()}",
+                query=q.query.strip(),
+                search_url=f"https://www.youtube.com/results?search_query={encoded}",
+                purpose=q.purpose,
+            )
+        )
+    return links
+
+
 class RecommendationService:
     """Orchestrates Gemini query generation, real YouTube retrieval, and ranking."""
 
@@ -360,6 +378,7 @@ class RecommendationService:
                 preferred_language=preferred_language,
                 search_queries_used=queries_used,
                 recommendations=[],
+                fallback_search_links=_build_fallback_search_links(plan),
                 results_source="unavailable",
                 error_message=str(exc),
             )
@@ -379,6 +398,7 @@ class RecommendationService:
                 preferred_language=preferred_language,
                 search_queries_used=queries_used,
                 recommendations=[],
+                fallback_search_links=_build_fallback_search_links(plan),
                 results_source="live_youtube_api" if not any_from_cache else "cached_youtube_api",
                 error_message="No relevant Class 10 educational videos were returned for this query. Try another language or continue with the AI tutor.",
             )
@@ -400,6 +420,7 @@ class RecommendationService:
             preferred_language=preferred_language,
             search_queries_used=queries_used,
             recommendations=ranked_videos,
+            fallback_search_links=_build_fallback_search_links(plan) if not ranked_videos else [],
             results_source="cached_youtube_api" if any_from_cache and all(v.metadata_source == "session_cache" for v in ranked_videos) else "live_youtube_api",
         )
 

@@ -209,6 +209,49 @@ export function LearningRescuePanel({
         </div>
       )}
 
+      {/* Safe Fallback YouTube Search Links when live YouTube Data API results are unavailable */}
+      {!isLoading &&
+        rescue &&
+        rescue.recommendations.length === 0 &&
+        rescue.fallback_search_links &&
+        rescue.fallback_search_links.length > 0 && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-950">
+                Fallback YouTube Search Links (Live API metadata unavailable)
+              </span>
+              <span className="text-[11px] text-slate-600">
+                Generated strictly for your missing prerequisite
+              </span>
+            </div>
+            <ul className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {rescue.fallback_search_links.map((item, idx) => (
+                <li
+                  key={idx}
+                  className="rounded-lg border border-slate-200 bg-white p-2.5 flex flex-col justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="font-semibold text-slate-900">{item.label}</div>
+                    <p className="text-[11px] text-slate-600">{item.purpose}</p>
+                    <p className="text-[10px] font-mono text-slate-500 break-words">
+                      &ldquo;{item.query}&rdquo;
+                    </p>
+                  </div>
+                  <a
+                    href={item.search_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    <span>Search on YouTube</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
       {/* Embedded Privacy-Enhanced Video Player (never autoplays) */}
       {selectedVideo && safeVideoId && (
         <div className="rounded-xl border border-indigo-200 bg-slate-50 p-3.5 space-y-3">

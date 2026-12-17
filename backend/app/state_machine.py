@@ -1506,6 +1506,26 @@ def apply_resource_feedback(
         )
         _append_milestone(session, "Student reported watching a video")
         _append_milestone(session, "Post-video assessment started")
+    elif req.action == "show_other_resources":
+        if session.rescue_cycles < 2:
+            session.rescue_cycles += 1
+            session.rescue_active = True
+            next_state = TutoringState.RESOURCE_RECOMMENDATION
+            next_strategy = TeachingStrategy.VISUAL_EXPLANATIONS
+            tutor_reply = (
+                "Let's look for a different video explanation targeting this concept."
+            )
+            transition_reason = "Student requested alternative video resources."
+            _append_milestone(session, "Requested alternative video resources")
+        else:
+            session.rescue_active = False
+            next_state = TutoringState.NEEDS_ADDITIONAL_SUPPORT
+            next_strategy = TeachingStrategy.WORKED_EXAMPLES
+            tutor_reply = _build_worked_example_message(session)
+            transition_reason = (
+                "Maximum video recommendation cycles reached; providing worked example and recommending teacher help."
+            )
+            _append_milestone(session, "Additional human support & worked example provided")
     else:
         session.rescue_active = False
         if session.rescue_cycles >= 2 and session.prereq_failures >= 2:

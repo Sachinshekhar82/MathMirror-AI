@@ -75,6 +75,17 @@ def get_gemini_service(settings: Settings = Depends(get_settings)) -> GeminiServ
     return GeminiService(settings=settings)
 
 
+@app.get("/")
+async def root(settings: Settings = Depends(get_settings)) -> dict:
+    return {
+        "service": "MathMirror AI API",
+        "status": "ok",
+        "health": "/health",
+        "docs": "/docs",
+        "gemini_model": settings.gemini_model,
+    }
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
     return HealthResponse(

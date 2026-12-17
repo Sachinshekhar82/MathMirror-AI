@@ -120,20 +120,7 @@ See `.env.example`, `backend/.env.example`, and `frontend/.env.example`:
 
 ---
 
-## Two Demo Scenarios (Under 5-Minute Walkthrough)
 
-Both scenarios use the same synthetic handwritten input (`demo-assets/scenario_quadratic_cancellation.png`) for `x^2 - 5x + 6 = 0`:
-```text
-x^2 - 5x = -6
-x(x - 5) = -6
-x - 5 = -6      <-- First invalid step (drops x without dividing -6 by x)
-x = -1
-```
-
-- **Scenario A (Quick Learner)**: Recognizes the cancellation error after one diagnostic question -> corrects the original equation `(x - 2)(x - 3) = 0` -> solves a SymPy-verified transfer question (`x^2 - 7x + 12 = 0`) with reasoning -> `UNDERSTANDING_DEMONSTRATED`.
-- **Scenario B (Persistent Confusion)**: Continues misunderstanding cancellation -> fails guided balancing -> routes to `PREREQUISITE_REPAIR` (`2x = 10` + Balance Scale SVG) -> switches strategies across turns -> delivers scaffolded worked example and transitions honestly to `NEEDS_ADDITIONAL_SUPPORT` without faking mastery.
-
-See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the step-by-step video walkthrough script (< 5 minutes).
 
 ---
 

@@ -127,6 +127,16 @@ def test_combined_question_and_solution_image():
         assert body["upload_mode"] == "combined"
         assert body["original_question"] == "x^2 - 5x + 6 = 0"
         assert body["sympy_report"]["overall_status"] == "verified_invalid"
+
+        # Mobile/drag-drop generic MIME (application/octet-stream) still works if magic bytes are PNG/JPG/WEBP
+        with patch.object(svc, "_generate_json", return_value=_valid_analysis_json()):
+            resp_octet = client.post(
+                "/api/analyze",
+                data={"upload_mode": "combined"},
+                files={"combined_image": ("both.png", _png_bytes(), "application/octet-stream")},
+            )
+        assert resp_octet.status_code == 200
+        assert resp_octet.json()["upload_mode"] == "combined"
     finally:
         app.dependency_overrides.clear()
 

@@ -42,8 +42,10 @@ from .verifier import merge_sympy_into_steps, verify_step_sequence
 
 _ALLOWED_MIME_TYPES = {
     "image/png": "image/png",
+    "image/x-png": "image/png",
     "image/jpeg": "image/jpeg",
     "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
     "image/webp": "image/webp",
 }
 
@@ -157,8 +159,9 @@ async def _read_and_validate_image(
     settings: Settings,
 ) -> tuple[bytes, str]:
     """Validate MIME type, bounded file size, and actual image magic bytes in memory."""
-    declared_mime = _ALLOWED_MIME_TYPES.get((upload.content_type or "").lower())
-    if not declared_mime:
+    raw_ct = (upload.content_type or "").lower().strip()
+    declared_mime = _ALLOWED_MIME_TYPES.get(raw_ct)
+    if not declared_mime and raw_ct not in ("", "application/octet-stream"):
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported file type for {field_label}. Upload a PNG, JPG, or WEBP image.",

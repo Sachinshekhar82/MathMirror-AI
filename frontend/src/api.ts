@@ -21,9 +21,13 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS
+): Promise<T> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -87,10 +91,14 @@ export async function analyzeSubmission(payload: {
     if (payload.combinedImage) form.append("combined_image", payload.combinedImage);
   }
 
-  return requestJson<AnalysisResult>("/api/analyze", {
-    method: "POST",
-    body: form,
-  });
+  return requestJson<AnalysisResult>(
+    "/api/analyze",
+    {
+      method: "POST",
+      body: form,
+    },
+    75_000
+  );
 }
 
 export async function reverifySteps(

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -37,7 +37,23 @@ interface UploadReviewViewProps {
 }
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+const ALLOWED_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/x-png",
+  "image/pjpeg",
+]);
+const ALLOWED_EXT_RE = /\.(png|jpe?g|webp)$/i;
+
+function isSupportedImageFile(file: File): boolean {
+  const mime = (file.type || "").toLowerCase().trim();
+  if (mime) {
+    return ALLOWED_TYPES.has(mime);
+  }
+  return ALLOWED_EXT_RE.test(file.name || "");
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -63,11 +79,12 @@ function ImageDropCard({
   onValidationError,
 }: ImageDropCardProps) {
   const inputId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const validateAndSet = (picked: File | null) => {
     if (!picked) return;
-    if (!ALLOWED_TYPES.has(picked.type.toLowerCase())) {
+    if (!isSupportedImageFile(picked)) {
       onValidationError(`Unsupported file for "${title}". Please upload PNG, JPG, or WEBP.`);
       return;
     }
@@ -78,6 +95,10 @@ function ImageDropCard({
     onSelectFile(picked);
   };
 
+  const openPicker = () => {
+    fileInputRef.current?.click();
+  };
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
       <div>
@@ -85,8 +106,30 @@ function ImageDropCard({
         <p className="text-xs text-slate-500">{hint}</p>
       </div>
 
+      <input
+        ref={fileInputRef}
+        id={inputId}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+        className="hidden"
+        onChange={(e) => {
+          validateAndSet(e.target.files?.[0] ?? null);
+          e.target.value = "";
+        }}
+      />
+
       {!previewUrl ? (
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Upload ${title}`}
+          onClick={openPicker}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openPicker();
+            }
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -97,30 +140,24 @@ function ImageDropCard({
             setIsDragging(false);
             validateAndSet(e.dataTransfer.files?.[0] ?? null);
           }}
-          className={`rounded-xl border-2 border-dashed p-5 text-center space-y-2 transition-colors ${
-            isDragging ? "border-indigo-600 bg-indigo-50" : "border-slate-300 bg-slate-50/50"
+          className={`cursor-pointer rounded-xl border-2 border-dashed p-5 text-center space-y-2 transition-colors ${
+            isDragging ? "border-indigo-600 bg-indigo-50" : "border-slate-300 bg-slate-50/50 hover:border-indigo-400"
           }`}
         >
           <Upload className="h-6 w-6 text-indigo-600 mx-auto" aria-hidden="true" />
-          <p className="text-xs text-slate-600 mx-auto">Drop PNG, JPG, or WEBP (max 10 MB)</p>
+          <p className="text-xs text-slate-600 mx-auto">Click or drop PNG, JPG, or WEBP (max 10 MB)</p>
           <div>
-            <label
-              htmlFor={inputId}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openPicker();
+              }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
             >
               <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Choose Photo</span>
-            </label>
-            <input
-              id={inputId}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="visually-hidden"
-              onChange={(e) => {
-                validateAndSet(e.target.files?.[0] ?? null);
-                e.target.value = "";
-              }}
-            />
+            </button>
           </div>
         </div>
       ) : (
@@ -137,22 +174,13 @@ function ImageDropCard({
               {file ? `${file.name} (${formatBytes(file.size)})` : "Uploaded photo"}
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <label
-                htmlFor={inputId}
+              <button
+                type="button"
+                onClick={openPicker}
                 className="cursor-pointer font-semibold text-indigo-700 hover:underline"
               >
                 Replace
-              </label>
-              <input
-                id={inputId}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="visually-hidden"
-                onChange={(e) => {
-                  validateAndSet(e.target.files?.[0] ?? null);
-                  e.target.value = "";
-                }}
-              />
+              </button>
               <button
                 type="button"
                 onClick={() => onSelectFile(null)}
@@ -206,8 +234,15 @@ export function UploadReviewView({
       setCombinedFile(null);
       setErrorMsg(null);
       setMismatchConfirmed(false);
+    } else if (!analysis && !previews.questionUrl && !previews.solutionUrl && !previews.combinedUrl) {
+      setLocalPreviews({ questionUrl: null, solutionUrl: null, combinedUrl: null });
+      setQuestionFile(null);
+      setSolutionFile(null);
+      setCombinedFile(null);
+      setErrorMsg(null);
+      setMismatchConfirmed(false);
     }
-  }, [demoScenarioId, previews]);
+  }, [demoScenarioId, previews, analysis]);
 
   const setFileAndUrl = (kind: "question" | "solution" | "combined", file: File | null) => {
     setErrorMsg(null);
@@ -418,6 +453,7 @@ export function UploadReviewView({
           {uploadMode === "separate" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <ImageDropCard
+                key="separate-question"
                 title="1. Question Photo"
                 hint="Photo of the original maths problem"
                 file={questionFile}
@@ -426,6 +462,7 @@ export function UploadReviewView({
                 onValidationError={setErrorMsg}
               />
               <ImageDropCard
+                key="separate-solution"
                 title="2. Attempted Solution"
                 hint="Photo of your handwritten steps"
                 file={solutionFile}
@@ -438,6 +475,7 @@ export function UploadReviewView({
 
           {uploadMode === "combined" && (
             <ImageDropCard
+              key="combined-photo"
               title="Question & Attempted Solution Photo"
               hint="One photo showing both the question and your handwritten attempt"
               file={combinedFile}
@@ -468,6 +506,7 @@ export function UploadReviewView({
                 )}
               </div>
               <ImageDropCard
+                key="typed-solution"
                 title="2. Attempted Solution"
                 hint="Photo of your handwritten steps"
                 file={solutionFile}

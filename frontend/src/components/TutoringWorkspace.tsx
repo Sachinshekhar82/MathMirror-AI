@@ -192,6 +192,13 @@ export function TutoringWorkspace({
   const needsReasoning =
     session.learning_state === "TRANSFER_CHECK" ||
     session.learning_state === "POST_RESOURCE_ASSESSMENT";
+  const canShowLearnWithVideo =
+    session.consecutive_confused > 0 ||
+    session.consecutive_incorrect >= 2 ||
+    session.learning_state === "PREREQUISITE_REPAIR" ||
+    session.rescue_active ||
+    session.learning_state === "RESOURCE_RECOMMENDATION" ||
+    session.learning_state === "RESOURCE_ASSISTED_LEARNING";
   const isRescueVisible =
     showRescuePanel ||
     session.learning_state === "RESOURCE_RECOMMENDATION" ||
@@ -619,15 +626,17 @@ export function TutoringWorkspace({
                     <span>I am confused</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleLearnWithVideo()}
-                    disabled={isSending || rescueLoading}
-                    className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-45"
-                  >
-                    <Video className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
-                    <span>{rescueLoading ? "Finding Videos..." : "Learn with a Video"}</span>
-                  </button>
+                  {canShowLearnWithVideo && (
+                    <button
+                      type="button"
+                      onClick={() => void handleLearnWithVideo()}
+                      disabled={isSending || rescueLoading}
+                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-45"
+                    >
+                      <Video className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
+                      <span>{rescueLoading ? "Finding Videos..." : "Learn with a Video"}</span>
+                    </button>
+                  )}
                 </div>
 
                 <button

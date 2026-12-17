@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: mathmirror-ai-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3-flash-preview
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "25"
+      - key: GEMINI_MAX_RETRIES
+        value: "2"
+      - key: MAX_UPLOAD_MB
+        value: "10"
+      - key: ALLOWED_ORIGINS
+        sync: false

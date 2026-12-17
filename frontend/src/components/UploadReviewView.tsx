@@ -219,6 +219,7 @@ export function UploadReviewView({
   const [typedQuestion, setTypedQuestion] = useState("");
   const [showRawText, setShowRawText] = useState(false);
 
+  const prevAnalysisRef = useRef<AnalysisResult | null>(analysis);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
@@ -226,6 +227,8 @@ export function UploadReviewView({
   const [mismatchConfirmed, setMismatchConfirmed] = useState(false);
 
   useEffect(() => {
+    const hadAnalysis = prevAnalysisRef.current !== null;
+    prevAnalysisRef.current = analysis;
     if (demoScenarioId && previews.combinedUrl) {
       setUploadMode("combined");
       setLocalPreviews(previews);
@@ -234,11 +237,12 @@ export function UploadReviewView({
       setCombinedFile(null);
       setErrorMsg(null);
       setMismatchConfirmed(false);
-    } else if (!analysis && !previews.questionUrl && !previews.solutionUrl && !previews.combinedUrl) {
+    } else if (hadAnalysis && !analysis) {
       setLocalPreviews({ questionUrl: null, solutionUrl: null, combinedUrl: null });
       setQuestionFile(null);
       setSolutionFile(null);
       setCombinedFile(null);
+      setTypedQuestion("");
       setErrorMsg(null);
       setMismatchConfirmed(false);
     }

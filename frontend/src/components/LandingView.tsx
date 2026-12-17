@@ -50,7 +50,7 @@ export function LandingView({
             <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-900">
               <span>Class 10 Maths Tutor</span>
               <span className="text-indigo-400">•</span>
-              <span>{geminiConfigured ? "Live AI Ready" : "Offline Demo Ready"}</span>
+              <span>{geminiConfigured ? "Live AI Ready" : "Real AI + SymPy"}</span>
             </span>
 
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">

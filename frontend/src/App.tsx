@@ -34,7 +34,6 @@ export default function App() {
     solutionUrl: null,
     combinedUrl: null,
   });
-  const [mode, setMode] = useState<"real_ai" | "offline_demo">("real_ai");
   const [demoScenarioId, setDemoScenarioId] = useState<
     "scenario_a" | "scenario_b" | null
   >(null);
@@ -46,18 +45,15 @@ export default function App() {
     getHealth()
       .then((h) => {
         setGeminiConfigured(h.gemini_configured);
-        if (!h.gemini_configured) setMode("offline_demo");
       })
       .catch(() => setGeminiConfigured(false));
   }, []);
 
   const handleSelectDemoScenario = async (
-    scenarioId: "scenario_a" | "scenario_b",
-    chosenMode: "real_ai" | "offline_demo"
+    scenarioId: "scenario_a" | "scenario_b"
   ) => {
     const result = await getDemoScenario(scenarioId);
     setDemoScenarioId(scenarioId);
-    setMode(chosenMode);
     setAnalysis(result);
     setPreviews({
       questionUrl: null,
@@ -81,7 +77,7 @@ export default function App() {
       potential_misconceptions: editedAnalysis.potential_misconceptions,
       missing_prerequisites: editedAnalysis.missing_prerequisites,
       transcription_uncertainty: editedAnalysis.transcription_uncertainty,
-      mode,
+      mode: "real_ai",
       demo_scenario_id: demoScenarioId,
     });
     const detail = await getSessionDetail(turn.session_id);
@@ -209,7 +205,6 @@ export default function App() {
           <UploadReviewView
             analysis={analysis}
             previews={previews}
-            mode={mode}
             demoScenarioId={demoScenarioId}
             onAnalysisReady={(res, nextPreviews) => {
               setAnalysis(res);
@@ -220,11 +215,9 @@ export default function App() {
               setPreviews({ questionUrl: null, solutionUrl: null, combinedUrl: null });
               setDemoScenarioId(null);
             }}
-            onModeChange={setMode}
             onConfirmAndStart={handleConfirmAndStart}
             onOpenXRay={() => setView("xray")}
             onOpenDemoModal={() => setDemoModalOpen(true)}
-            geminiConfigured={geminiConfigured}
           />
         )}
 

@@ -1,14 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { FlaskConical, Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 
 interface DemoSelectorModalProps {
   open: boolean;
   geminiConfigured: boolean;
   onClose: () => void;
-  onSelectScenario: (
-    scenarioId: "scenario_a" | "scenario_b",
-    mode: "real_ai" | "offline_demo"
-  ) => Promise<void>;
+  onSelectScenario: (scenarioId: "scenario_a" | "scenario_b") => Promise<void>;
 }
 
 export function DemoSelectorModal({
@@ -19,14 +16,7 @@ export function DemoSelectorModal({
 }: DemoSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [selectedMode, setSelectedMode] = useState<"real_ai" | "offline_demo">(
-    geminiConfigured ? "real_ai" : "offline_demo"
-  );
   const [loadingId, setLoadingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSelectedMode(geminiConfigured ? "real_ai" : "offline_demo");
-  }, [geminiConfigured]);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -41,7 +31,7 @@ export function DemoSelectorModal({
   const handleLaunch = async (scenarioId: "scenario_a" | "scenario_b") => {
     setLoadingId(scenarioId);
     try {
-      await onSelectScenario(scenarioId, selectedMode);
+      await onSelectScenario(scenarioId);
       onClose();
     } finally {
       setLoadingId(null);
@@ -79,66 +69,20 @@ export function DemoSelectorModal({
           </button>
         </div>
 
-        {/* Mode Selector */}
-        <fieldset className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-          <legend className="text-xs font-semibold uppercase tracking-wide text-slate-700 px-1">
-            Execution Mode
-          </legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <label
-              className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer ${
-                selectedMode === "real_ai"
-                  ? "border-indigo-600 bg-white"
-                  : "border-slate-200 bg-white/60"
-              } ${!geminiConfigured ? "opacity-60 cursor-not-allowed" : ""}`}
-            >
-              <input
-                type="radio"
-                name="demo-mode"
-                value="real_ai"
-                disabled={!geminiConfigured}
-                checked={selectedMode === "real_ai"}
-                onChange={() => setSelectedMode("real_ai")}
-                className="mt-0.5"
-              />
-              <div className="text-xs">
-                <div className="font-semibold text-slate-900 flex items-center gap-1">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                  <span>Real AI Mode</span>
-                </div>
-                <p className="text-slate-600 mt-0.5">
-                  Prefills demo inputs; all responses run through live Gemini + SymPy + state machine.
-                </p>
-              </div>
-            </label>
-
-            <label
-              className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer ${
-                selectedMode === "offline_demo"
-                  ? "border-amber-600 bg-white"
-                  : "border-slate-200 bg-white/60"
-              }`}
-            >
-              <input
-                type="radio"
-                name="demo-mode"
-                value="offline_demo"
-                checked={selectedMode === "offline_demo"}
-                onChange={() => setSelectedMode("offline_demo")}
-                className="mt-0.5"
-              />
-              <div className="text-xs">
-                <div className="font-semibold text-slate-900 flex items-center gap-1">
-                  <FlaskConical className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                  <span>Offline Scripted Demo</span>
-                </div>
-                <p className="text-slate-600 mt-0.5">
-                  Works with no API key. Clearly labelled as deterministic scripted output.
-                </p>
-              </div>
-            </label>
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs text-slate-700 flex items-start gap-2.5">
+          <Sparkles className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <div className="font-semibold text-slate-900">Real AI Mode (Gemini + SymPy)</div>
+            <p className="text-slate-600 mt-0.5">
+              Prefills the sample question and handwritten attempt, then runs all tutoring turns through live Gemini AI, SymPy verification, and the adaptive state machine.
+            </p>
+            {!geminiConfigured && (
+              <p className="text-amber-800 mt-1 font-medium">
+                Checking backend AI status — if the server just woke up, wait a moment or ensure GEMINI_API_KEY is set on the backend.
+              </p>
+            )}
           </div>
-        </fieldset>
+        </div>
 
         {/* Scenario Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

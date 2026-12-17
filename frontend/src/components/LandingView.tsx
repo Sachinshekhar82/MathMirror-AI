@@ -94,28 +94,28 @@ export function LandingView({
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800">
-                Question: <MathText text="x^2 - 5x + 6 = 0" forceMath />
+                Question: <MathText text="2x + 3(x - 4) = 18" forceMath />
               </div>
 
               <ol className="space-y-1.5 text-xs">
                 <li className="flex items-center justify-between rounded-lg bg-white border border-slate-200 px-3 py-2">
                   <span className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                    <MathText text="x^2 - 5x = -6" forceMath />
+                    <MathText text="2x + 3x - 12 = 18" forceMath />
                   </span>
                   <span className="text-emerald-700 font-medium">Valid</span>
                 </li>
                 <li className="flex items-center justify-between rounded-lg bg-white border border-slate-200 px-3 py-2">
                   <span className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                    <MathText text="x(x - 5) = -6" forceMath />
+                    <MathText text="5x - 12 = 18" forceMath />
                   </span>
                   <span className="text-emerald-700 font-medium">Valid</span>
                 </li>
                 <li className="flex items-center justify-between rounded-lg bg-rose-50 border border-rose-300 px-3 py-2">
                   <span className="flex items-center gap-2 font-semibold text-rose-950">
                     <XCircle className="h-3.5 w-3.5 text-rose-700" aria-hidden="true" />
-                    <MathText text="x - 5 = -6" forceMath />
+                    <MathText text="5x = 6" forceMath />
                   </span>
                   <span className="rounded bg-rose-700 px-2 py-0.5 text-[10px] font-bold text-white">
                     First Error
@@ -124,7 +124,7 @@ export function LandingView({
               </ol>
 
               <p className="text-xs text-slate-600">
-                Tutor starts by asking why <code className="font-mono">x</code> was removed—adapting if you get stuck.
+                Tutor checks how <code className="font-mono">-12</code> moved across <code className="font-mono">=</code>—adapting if you get stuck.
               </p>
             </div>
           </div>

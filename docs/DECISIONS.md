@@ -23,7 +23,3 @@
 ## 5. Safe KaTeX Rendering & Parameterized SVG Visuals
 - **Decision**: Parse isolated math spans in `MathText.tsx` with `katex.render` into DOM refs, and render visual analogies via React SVG components (`BalanceScaleSVG.tsx`, `ConcreteObjectsSVG.tsx`) driven by a typed `VisualizationSpec` schema.
 - **Why**: Prevents XSS or arbitrary executable HTML from LLM outputs while providing crisp mathematical typesetting and concrete visual analogies.
-
-## 6. Explicit Offline Scripted Demo Mode Alongside Real AI Mode
-- **Decision**: Provide both Real AI Mode (prefilled inputs processed live by Gemini + SymPy) and an explicitly badged `OFFLINE SCRIPTED DEMO — Not Live AI` mode.
-- **Why**: Reviewers without a working Gemini API key can still inspect the full adaptive flow without confusing deterministic scripts for live LLM inference.
